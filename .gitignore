@@ -1,0 +1,10 @@
+.env
+*.key.json
+__pycache__/
+.pytest_cache/
+*.pyc
+.agents/
+cache.db
+output.json
+output.txt
+

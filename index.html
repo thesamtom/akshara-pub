@@ -1,0 +1,2842 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Akshara Malayalam OCR</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0b0f19">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/x-icon" href="/icons/favicon.ico">
+  
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js')
+          .then(reg => {
+            console.log('Service Worker registered:', reg.scope);
+            reg.update();
+          })
+          .catch(err => console.error('Service Worker failed:', err));
+      });
+
+      // Reload the page when the new service worker v3 takes control
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!refreshing) {
+          refreshing = true;
+          window.location.reload();
+        }
+      });
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-color: #232320;
+      --card-bg: #3A3A36;
+      --card-border: rgba(241, 239, 232, 0.08);
+      --text-main: #F1EFE8;
+      --text-muted: #A3A29E;
+      
+      /* Primary CTA / Accents */
+      --primary-cta: #0F6E56;
+      --primary-cta-hover: #0c5945;
+      --focus-highlight: #AFA9EC;
+      --focus-text: #232320;
+      
+      /* Magic Syllable coding (template) */
+      --syllable-1: #5DCAA5;
+      --syllable-2: #EF9F27;
+      --syllable-3: #ED93B1;
+      --syllable-4: #AFA9EC;
+      
+      /* Feedback highlights */
+      --word-correct: #639922;
+      --word-correct-bg: rgba(99, 153, 34, 0.12);
+      --word-correct-border: rgba(99, 153, 34, 0.25);
+      
+      --word-attention: #D85A30;
+      --word-attention-bg: rgba(216, 90, 48, 0.12);
+      --word-attention-border: rgba(216, 90, 48, 0.25);
+      
+      --shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.3);
+      --border-radius: 16px;
+    }
+
+    body.light-theme {
+      color-scheme: light;
+      --bg-color: #FBF3E1;
+      --card-bg: #FFFDF7;
+      --card-border: rgba(44, 44, 42, 0.08);
+      --text-main: #2C2C2A;
+      --text-muted: #5F5E5A;
+      --focus-highlight: #534AB7;
+      --focus-text: #ffffff;
+      --shadow: 0 10px 30px -10px rgba(95, 94, 90, 0.15);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at top left, var(--card-bg) 0%, var(--bg-color) 70%, #171715 100%);
+      color: var(--text-main);
+      font-family: 'Outfit', 'Inter', sans-serif;
+      padding: 24px;
+      transition: background 0.4s ease, color 0.4s ease;
+    }
+    body.light-theme {
+      background: radial-gradient(circle at top left, var(--card-bg) 0%, var(--bg-color) 70%, #EFE9D9 100%);
+    }
+    main {
+      width: min(720px, 100%);
+      padding: 36px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+      transition: background 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease;
+    }
+    .app-header {
+      margin-bottom: 16px;
+      font-family: 'Inter', system-ui, sans-serif;
+      text-align: center;
+    }
+    .app-header h1 {
+      margin: 0;
+      color: #E2E0D6;
+      font-size: 1.75rem;
+      font-weight: 500;
+      line-height: 1.25;
+      letter-spacing: normal;
+    }
+    .app-header p {
+      margin: 4px 0 0;
+      color: #B4B6AC;
+      font-size: 0.9375rem;
+      line-height: 1.4;
+    }
+    body.light-theme .app-header h1 { color: var(--text-main); }
+    body.light-theme .app-header p { color: var(--text-muted); }
+    .upload {
+      min-height: 160px;
+      display: grid;
+      place-items: center;
+      padding: 32px;
+      border: 2px dashed var(--card-border);
+      border-radius: var(--border-radius);
+      text-align: center;
+      background: rgba(0, 0, 0, 0.08);
+      cursor: pointer;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    body.light-theme .upload {
+      background: rgba(44, 44, 42, 0.03);
+    }
+    .upload:hover, .upload.dragging {
+      border-color: var(--primary-cta);
+      background: rgba(15, 110, 86, 0.05);
+      box-shadow: 0 0 20px rgba(15, 110, 86, 0.1);
+    }
+    .upload p {
+      margin: 0 0 16px;
+      color: var(--text-main);
+      font-size: 1.05rem;
+      font-weight: 500;
+    }
+    input[type="file"] { display: none; }
+    button {
+      border: none;
+      border-radius: var(--border-radius);
+      padding: 12px 24px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    #choose {
+      background: var(--focus-highlight);
+      color: var(--focus-text);
+      box-shadow: 0 4px 12px rgba(83, 74, 183, 0.15);
+    }
+    #choose:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.1);
+    }
+    .upload-buttons {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    #take-photo {
+      background: var(--syllable-1);
+      color: #2C2C2A;
+      box-shadow: 0 4px 12px rgba(93, 202, 165, 0.15);
+    }
+    #take-photo:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.1);
+    }
+    #convert {
+      width: 100%;
+      margin: 24px 0 16px;
+      background: var(--primary-cta);
+      color: #fff;
+      font-size: 1rem;
+      padding: 14px;
+      box-shadow: 0 4px 15px rgba(15, 110, 86, 0.2);
+    }
+    #convert:hover:not(:disabled) {
+      background: var(--primary-cta-hover);
+      transform: translateY(-1px);
+    }
+    #convert:disabled {
+      background: var(--card-border);
+      color: var(--text-muted);
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .actions-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .actions-bar button {
+      background: var(--card-bg);
+      color: var(--text-main);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--shadow);
+    }
+    .actions-bar button:hover:not(:disabled) {
+      background: var(--bg-color);
+      border-color: var(--text-muted);
+    }
+    .actions-bar button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    #reading {
+      background: var(--primary-cta);
+      color: #fff;
+      border-color: transparent;
+    }
+    #reading:hover:not(:disabled) {
+      background: var(--primary-cta-hover);
+    }
+    #reading.active-reading {
+      background: var(--word-attention);
+      color: #fff;
+      border-color: transparent;
+      animation: pulse-coral 2s infinite;
+    }
+    @keyframes pulse-coral {
+      0% { box-shadow: 0 0 0 0 rgba(216, 90, 48, 0.4); }
+      70% { box-shadow: 0 0 0 10px rgba(216, 90, 48, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(216, 90, 48, 0); }
+    }
+    .hidden {
+      display: none !important;
+    }
+    #status {
+      min-height: 24px;
+      margin: 0 0 16px;
+      color: #a5b4fc;
+      font-size: 0.95rem;
+      font-weight: 500;
+      text-align: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .spinner {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      border-top-color: #a855f7;
+      border-radius: 50%;
+      animation: spin 0.8s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .textareas-container {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin-top: 16px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 180px;
+      resize: vertical;
+      background: rgba(0, 0, 0, 0.05);
+      border: 1px solid var(--card-border);
+      border-radius: var(--border-radius);
+      padding: 16px;
+      color: var(--text-main);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.95rem;
+      line-height: 1.6;
+      tab-size: 4;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    body.light-theme textarea {
+      background: rgba(0, 0, 0, 0.02);
+    }
+    textarea:focus {
+      outline: none;
+      border-color: var(--focus-highlight);
+      box-shadow: 0 0 0 3px rgba(83, 74, 183, 0.15);
+    }
+    textarea::placeholder {
+      color: var(--text-muted);
+    }
+    #comparison {
+      margin-top: 24px;
+      padding: 20px;
+      background: rgba(0, 0, 0, 0.05);
+      border: 1px solid var(--card-border);
+      border-radius: var(--border-radius);
+      line-height: 2.2;
+      font-family: 'Inter', sans-serif;
+    }
+    body.light-theme #comparison {
+      background: rgba(0, 0, 0, 0.01);
+    }
+    #comparison:empty { display: none; }
+    .word {
+      display: inline-block;
+      margin: 0 4px 6px 0;
+      padding: 2px 10px;
+      border-radius: 8px;
+      font-size: 1.05rem;
+      font-weight: 500;
+      background: var(--card-bg);
+      color: var(--text-main);
+      border: 1px solid var(--card-border);
+      transition: all 0.18s ease;
+      cursor: pointer;
+      user-select: none;
+    }
+    .passage-preview {
+      white-space: pre-wrap;
+      tab-size: 4;
+      overflow-wrap: anywhere;
+    }
+    .passage-preview .word {
+      display: inline;
+      margin: 0;
+      padding: 0 2px;
+      user-select: text;
+    }
+    .word:hover {
+      transform: translateY(-1px);
+      border-color: var(--focus-highlight);
+      box-shadow: 0 2px 10px rgba(83, 74, 183, 0.18);
+    }
+    .word.correct {
+      background: #dcfce7 !important;
+      color: #15803d !important;
+      border: 1.5px solid #86efac !important;
+      font-weight: 600;
+    }
+    .word.mistake, .word.wrong {
+      background: #fee2e2 !important;
+      color: #b91c1c !important;
+      border: 1.5px solid #fca5a5 !important;
+      font-weight: 600;
+    }
+    .word.missing, .word.pending {
+      background: var(--card-bg);
+      color: var(--text-main);
+      border: 1px solid var(--card-border);
+      opacity: 0.85;
+    }
+    .word.current {
+      background: #fef08a !important;
+      color: #713f12 !important;
+      border: 2px solid #eab308 !important;
+      box-shadow: 0 0 14px rgba(234, 179, 8, 0.45);
+      font-weight: 700;
+      transform: scale(1.06);
+      animation: pulse-yellow 1.4s infinite alternate ease-in-out;
+      z-index: 2;
+      position: relative;
+    }
+    body.light-theme .word.current {
+      background: #fef08a !important;
+      color: #713f12 !important;
+      border: 2px solid #ca8a04 !important;
+      box-shadow: 0 0 12px rgba(202, 138, 4, 0.4);
+    }
+    @keyframes pulse-yellow {
+      from { transform: scale(1.02); box-shadow: 0 0 10px rgba(234, 179, 8, 0.3); }
+      to { transform: scale(1.08); box-shadow: 0 0 18px rgba(234, 179, 8, 0.6); }
+    }
+    .section-label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+    .comparison-stats {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .stat-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .stat-badge.accuracy {
+      background: rgba(83, 74, 183, 0.15);
+      color: var(--focus-highlight);
+      border: 1px solid rgba(83, 74, 183, 0.3);
+    }
+    .stat-badge.correct {
+      background: var(--word-correct-bg);
+      color: var(--word-correct);
+      border: 1px solid var(--word-correct-border);
+    }
+    .stat-badge.wrong {
+      background: var(--word-attention-bg);
+      color: var(--word-attention);
+      border: 1px solid var(--word-attention-border);
+    }
+    .stat-badge.missing {
+      background: rgba(245, 158, 11, 0.15);
+      color: #f59e0b;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+    .transcript-section {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--card-border);
+    }
+    .spoken-words-container {
+      line-height: 2.2;
+    }
+    .spoken-word {
+      display: inline-block;
+      margin: 0 4px 6px 0;
+      padding: 2px 10px;
+      border-radius: 8px;
+      font-size: 1.05rem;
+      font-weight: 500;
+      border: 1px solid transparent;
+    }
+    .spoken-word.correct {
+      background: var(--word-correct-bg);
+      color: var(--word-correct);
+      border-color: var(--word-correct-border);
+    }
+    .spoken-word.wrong {
+      background: var(--word-attention-bg);
+      color: var(--word-attention);
+      border-color: var(--word-attention-border);
+    }
+    @keyframes pulse-current {
+      from { transform: scale(1); }
+      to { transform: scale(1.03); }
+    }
+    .spoken {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--card-border);
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      white-space: pre-wrap;
+      font-style: italic;
+    }
+    .filename { margin-top: 12px; font-size: 0.9rem; color: var(--text-muted); }
+    .captions-overlay {
+      position: fixed;
+      bottom: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--card-bg);
+      color: var(--text-main);
+      padding: 14px 28px;
+      border-radius: 12px;
+      font-size: 1.4rem;
+      font-weight: 600;
+      text-align: center;
+      max-width: 85%;
+      min-width: 320px;
+      box-shadow: var(--shadow);
+      border: 1px solid var(--card-border);
+      z-index: 1000;
+      pointer-events: none;
+      transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .captions-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #theme-toggle {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border-radius: 50%;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      color: var(--text-main);
+      box-shadow: var(--shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1001;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    #theme-toggle:hover {
+      transform: scale(1.05);
+      background: var(--bg-color);
+      color: var(--primary-cta);
+    }
+    #theme-toggle svg {
+      width: 20px;
+      height: 20px;
+    }
+    body.light-theme .sun-icon { display: none; }
+    body.light-theme .moon-icon { display: block; }
+    body:not(.light-theme) .sun-icon { display: block; }
+    body:not(.light-theme) .moon-icon { display: none; }
+    .offline-indicator {
+      width: 100%;
+      background: #b91c1c;
+      color: #fff;
+      text-align: center;
+      padding: 8px 16px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 2000;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+      animation: slide-down 0.3s ease;
+    }
+    .offline-indicator.hidden {
+      display: none;
+    }
+    /* Monkeytype Reading Container Styles */
+    .monkeytype-container {
+      margin-top: 24px;
+      padding: 28px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--card-border);
+      border-radius: var(--border-radius);
+      line-height: 2.4;
+      font-size: 1.35rem;
+      letter-spacing: 0.3px;
+      word-spacing: 2px;
+      font-family: 'Outfit', sans-serif;
+    }
+    body.light-theme .monkeytype-container {
+      background: rgba(44, 44, 42, 0.02);
+    }
+    .monkeytype-words {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .monkeytype-word {
+      display: inline-block;
+      transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+      cursor: pointer;
+      user-select: none;
+      padding: 0 4px;
+      border-radius: 4px;
+    }
+    .monkeytype-word.pending {
+      color: var(--text-muted);
+      opacity: 0.55;
+    }
+    .monkeytype-word.current {
+      background: rgba(254, 240, 138, 0.2) !important;
+      color: var(--text-main) !important;
+      border-bottom: 3px solid #eab308;
+      font-weight: 600;
+      transform: scale(1.04);
+      animation: cursor-flash 1s infinite alternate;
+      z-index: 2;
+      position: relative;
+    }
+    body.light-theme .monkeytype-word.current {
+      background: rgba(202, 138, 4, 0.15) !important;
+      border-bottom: 3px solid #ca8a04;
+    }
+    @keyframes cursor-flash {
+      from { opacity: 0.85; }
+      to { opacity: 1; }
+    }
+    .monkeytype-word.correct {
+      color: #22c55e !important;
+      font-weight: 500;
+    }
+    .monkeytype-word.partial {
+      color: #f97316 !important;
+      font-weight: 500;
+      text-decoration: underline dotted #fb923c;
+    }
+    .monkeytype-word.wrong {
+      color: #ef4444 !important;
+      font-weight: 500;
+      text-decoration: underline wavy #f87171;
+    }
+
+    /* Result Continuous Sentence Paragraph Visualization */
+    .reading-result-paragraph {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      font-size: 1.3rem;
+      line-height: 1.8;
+      margin-bottom: 28px;
+      padding: 24px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      text-align: left;
+    }
+    body.light-theme .reading-result-paragraph {
+      background: rgba(255, 255, 255, 0.85);
+    }
+    .result-word {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-weight: 500;
+      transition: transform 0.15s ease;
+    }
+    .result-word:hover {
+      transform: scale(1.04);
+    }
+    .result-word.correct {
+      color: #16a34a !important;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.3);
+    }
+    .result-word.partial {
+      color: #ea580c !important;
+      background: rgba(249, 115, 22, 0.12);
+      border: 1px solid rgba(249, 115, 22, 0.3);
+    }
+    .result-word.wrong {
+      color: #dc2626 !important;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    /* Summary Styles */
+    .monkeytype-summary {
+      margin-top: 24px;
+      padding: 32px;
+      background: var(--card-bg);
+      border: 1.5px solid var(--card-border);
+      border-radius: var(--border-radius);
+      box-shadow: var(--shadow);
+      text-align: center;
+      animation: fadeIn 0.4s ease;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .monkeytype-summary h3 {
+      margin: 0 0 24px;
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .summary-card {
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.15);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    body.light-theme .summary-card {
+      background: rgba(44, 44, 42, 0.02);
+    }
+    .summary-card .value {
+      font-size: 1.8rem;
+      font-weight: 700;
+      color: var(--focus-highlight);
+    }
+    .summary-card .label {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+    }
+    .difficult-section {
+      text-align: left;
+      margin-bottom: 28px;
+      padding: 16px;
+      background: rgba(239, 68, 68, 0.05);
+      border: 1px dashed rgba(239, 68, 68, 0.25);
+      border-radius: 12px;
+    }
+    .difficult-section .section-title {
+      margin: 0 0 12px;
+      font-weight: 600;
+      color: #ef4444;
+    }
+    .difficult-words-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .difficult-word-badge {
+      display: inline-block;
+      padding: 4px 12px;
+      background: rgba(239, 68, 68, 0.1);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.25);
+      border-radius: 20px;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    body.light-theme .difficult-word-badge {
+      color: #b91c1c;
+      background: rgba(185, 28, 28, 0.08);
+      border-color: rgba(185, 28, 28, 0.2);
+    }
+    .summary-actions {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .practice-btn {
+      background: #ef4444 !important;
+      color: #ffffff !important;
+      box-shadow: 0 4px 15px rgba(239, 68, 68, 0.25);
+    }
+    .practice-btn:hover {
+      background: #dc2626 !important;
+    }
+    .restart-btn {
+      background: var(--primary-cta) !important;
+      color: #ffffff !important;
+      box-shadow: 0 4px 15px rgba(15, 110, 86, 0.25);
+    }
+    .restart-btn:hover {
+      background: var(--primary-cta-hover) !important;
+    }
+
+    /* Floating Word Definition Bubble */
+    .definition-bubble {
+      position: fixed;
+      z-index: 1000;
+      width: 394px;
+      max-width: 90vw;
+      max-height: 65vh;
+      overflow: auto;
+      overflow-wrap: anywhere;
+      background: var(--card-bg, #1e1e24);
+      border: 1px solid var(--card-border, rgba(255,255,255,0.15));
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      padding: 16px;
+      backdrop-filter: blur(12px);
+      transition: opacity 0.12s ease;
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    body.light-theme .definition-bubble {
+      background: #ffffff;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
+      border-color: rgba(0, 0, 0, 0.12);
+    }
+    .definition-bubble.hidden {
+      opacity: 0;
+      transform: translateY(6px) scale(0.96);
+      pointer-events: none;
+    }
+    .bubble-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      padding-bottom: 8px;
+    }
+    body.light-theme .bubble-header {
+      border-bottom-color: rgba(0, 0, 0, 0.08);
+    }
+    .dictionary-credit {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      line-height: 1.6;
+      margin: 16px 0 0;
+    }
+    .dictionary-credit a, .bubble-footer a { color: inherit; text-decoration: underline; }
+    #bubble-meta > div, .bubble-content > div { margin-top: 6px; }
+    #bubble-meta { line-height: 1.6; color: var(--text-main); font-size: 0.92rem; }
+    .bubble-footer { line-height: 1.6; }
+    .bubble-title-group {
+      min-width: 0;
+      flex: 1;
+      flex-wrap: wrap;
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .bubble-word {
+      max-width: 100%;
+      line-height: 1.6;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--focus-highlight, #facc15);
+    }
+    body.light-theme .bubble-word {
+      color: #855600;
+    }
+    .bubble-meta summary { cursor: pointer; }
+    .bubble-close {
+      background: none;
+      border: none;
+      font-size: 1.4rem;
+      line-height: 1;
+      color: var(--text-muted, #9ca3af);
+      cursor: pointer;
+      padding: 0 4px;
+      border-radius: 4px;
+    }
+    .bubble-close:hover {
+      color: #ef4444;
+    }
+    .bubble-content {
+      font-size: 0.95rem;
+      line-height: 1.5;
+      color: var(--text-main, #f3f4f6);
+      margin-bottom: 10px;
+    }
+    .bubble-content [lang="ml"] { font-size: 1.15rem; line-height: 1.75; margin-bottom: 6px; }
+    .bubble-content .root { font-size: .92rem; }
+    #comparison [data-word]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+    #comparison [data-word] { cursor: help; }
+    #bubble-pronounce, #bubble-close { min-width: 34px; min-height: 34px; flex-shrink: 0; }
+    .bubble-meta {
+      font-size: 0.8rem;
+      color: var(--text-muted, #9ca3af);
+      margin-bottom: 10px;
+    }
+    .bubble-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.75rem;
+      color: var(--text-muted, #9ca3af);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-top: 8px;
+    }
+    body.light-theme .bubble-footer {
+      border-top-color: rgba(0, 0, 0, 0.08);
+    }
+
+    /* AI Tutor Feedback Styling */
+    .tutor-feedback-section {
+      margin-top: 28px;
+      padding: 24px;
+      border-radius: var(--border-radius);
+      background: rgba(0, 0, 0, 0.08);
+      border: 1px solid var(--card-border);
+      text-align: left;
+    }
+    body.light-theme .tutor-feedback-section {
+      background: rgba(44, 44, 42, 0.02);
+    }
+    .tutor-feedback-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--focus-highlight);
+      margin: 0 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    body.light-theme .tutor-feedback-title {
+      color: var(--focus-highlight);
+    }
+    .tutor-loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: var(--text-muted);
+      padding: 24px 0;
+      font-size: 0.95rem;
+      font-weight: 500;
+    }
+    .tutor-feedback-content {
+      animation: fadeIn 0.3s ease;
+    }
+    .tutor-text {
+      font-size: 1.02rem;
+      line-height: 1.6;
+      color: var(--text-main);
+      margin: 0 0 20px;
+      white-space: pre-line;
+    }
+    .tutor-voice-container {
+      border-top: 1px solid var(--card-border);
+      padding-top: 16px;
+      margin-top: 16px;
+    }
+    .voice-controls {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .voice-btn {
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      border: 1px solid var(--card-border);
+      background: var(--card-bg);
+      color: var(--text-main);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+    }
+    .voice-btn:hover:not(:disabled) {
+      background: var(--bg-color);
+      transform: translateY(-1px);
+    }
+    .voice-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .voice-btn.playing {
+      background: var(--primary-cta);
+      color: #fff;
+      border-color: transparent;
+    }
+
+    /* Clean and Perfect Mobile UI Improvements */
+    @media (max-width: 600px) {
+      body {
+        padding: 12px 8px;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+      }
+      main {
+        padding: 20px 16px;
+        border-radius: 20px;
+        box-shadow: var(--shadow);
+        width: 100%;
+        margin-top: 10px;
+      }
+      .app-header h1 { font-size: 1.5rem; }
+      .upload {
+        min-height: 130px;
+        padding: 20px 16px;
+      }
+      .upload p {
+        font-size: 0.9rem;
+        margin-bottom: 12px;
+      }
+      .upload-buttons {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        width: 100%;
+      }
+      .upload-buttons button {
+        padding: 10px 12px;
+        font-size: 0.88rem;
+        width: 100%;
+      }
+      #convert {
+        margin: 16px 0 12px;
+        padding: 12px;
+        font-size: 0.95rem;
+      }
+      .actions-bar {
+        grid-template-columns: 1fr 1fr;
+        grid-template-areas: 
+          "play pause"
+          "reading reading";
+        gap: 8px;
+      }
+      #play { grid-area: play; }
+      #pause { grid-area: pause; }
+      #reading { grid-area: reading; }
+      
+      .actions-bar button {
+        padding: 12px 10px;
+        font-size: 0.88rem;
+      }
+      
+      textarea {
+        min-height: 140px;
+        padding: 12px;
+        font-size: 0.9rem;
+      }
+      
+      #comparison {
+        padding: 12px;
+        margin-top: 16px;
+      }
+      .word, .spoken-word {
+        font-size: 0.95rem;
+        padding: 1px 8px;
+        margin: 0 3px 5px 0;
+      }
+      
+      .monkeytype-container {
+        padding: 16px;
+        font-size: 1.15rem;
+      }
+      .monkeytype-word {
+        gap: 6px;
+      }
+      
+      .reading-result-paragraph {
+        font-size: 1.15rem;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .result-word {
+        padding: 2px 8px;
+      }
+      
+      .summary-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .summary-card {
+        padding: 12px;
+      }
+      .summary-card .value {
+        font-size: 1.5rem;
+      }
+      
+      #theme-toggle {
+        top: 10px;
+        right: 10px;
+        width: 38px;
+        height: 38px;
+      }
+      #theme-toggle svg {
+        width: 18px;
+        height: 18px;
+      }
+      
+      .definition-bubble {
+        position: fixed !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        top: auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        border-radius: 24px 24px 0 0 !important;
+        box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.4) !important;
+        border: 1px solid var(--card-border) !important;
+        border-bottom: none !important;
+        padding: 20px 16px;
+        padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important;
+        transform: translateY(0) !important;
+        transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease !important;
+      }
+      .definition-bubble.hidden {
+        transform: translateY(100%) !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+
+      .tutor-feedback-section {
+        padding: 18px 14px;
+        margin-top: 20px;
+      }
+      .tutor-feedback-title {
+        font-size: 1.15rem;
+      }
+      .tutor-text {
+        font-size: 0.95rem;
+        line-height: 1.5;
+      }
+      .voice-controls {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        width: 100%;
+      }
+      .voice-btn {
+        width: 100%;
+        padding: 10px 4px;
+        font-size: 0.82rem;
+        text-align: center;
+      }
+    }
+  </style>
+</head>
+<body>
+  <button id="theme-toggle" aria-label="Toggle Theme" type="button">
+    <!-- Sun Icon (shown in dark mode) -->
+    <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="4"></circle>
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+    </svg>
+    <!-- Moon Icon (shown in light mode) -->
+    <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+    </svg>
+  </button>
+  <main>
+    <header class="app-header">
+      <h1>Akshara</h1>
+      <p>Malayalam reading assistant</p>
+    </header>
+
+    <div class="upload" id="upload-area">
+      <div>
+        <p>Drag an image here, choose one, or capture a photo.</p>
+        <div class="upload-buttons">
+          <button type="button" id="choose">Choose Image</button>
+          <button type="button" id="take-photo">Take Photo</button>
+        </div>
+        <div class="filename" id="filename">No image selected</div>
+      </div>
+    </div>
+    <input id="image-input" type="file" accept="image/*" />
+    <input id="camera-input" type="file" accept="image/*" capture="environment" />
+
+    <button id="convert" type="button" disabled>Convert to Text</button>
+
+    <div class="actions-bar">
+      <button id="play" type="button" disabled>Play text</button>
+      <button id="pause" type="button" disabled>Pause</button>
+      <button id="reading" type="button" disabled>Start Reading</button>
+    </div>
+
+    <p id="status" role="status" aria-live="polite"></p>
+
+    <div class="textareas-container">
+      <textarea id="output" aria-label="Transcribed text" placeholder="Transcribed text will appear here."></textarea>
+      <button type="button" id="recover-raw" hidden>Restore original OCR text</button>
+    </div>
+
+    <div id="comparison" aria-live="polite"></div>
+    <p class="dictionary-credit">
+      Definitions via <a href="https://freedictionaryapi.com/" target="_blank" rel="noopener">FreeDictionaryAPI.com</a>
+      · <a href="https://en.wiktionary.org/" target="_blank" rel="noopener">Wiktionary</a>
+      · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>
+    </p>
+  </main>
+
+  <div id="captions-overlay" class="captions-overlay hidden">
+    <span id="captions-text"></span>
+  </div>
+
+
+  <div id="definition-bubble" class="definition-bubble hidden" role="dialog" aria-label="Word Definition">
+    <div class="bubble-header">
+      <div class="bubble-title-group">
+        <span id="bubble-word" class="bubble-word" lang="ml"></span>
+      </div>
+      <button type="button" id="bubble-pronounce" class="bubble-close" aria-label="Play pronunciation" title="Play pronunciation">&#9654;</button>
+      <button type="button" id="bubble-close" class="bubble-close" aria-label="Close definition">&times;</button>
+    </div>
+    <div id="bubble-content" class="bubble-content" aria-live="polite"></div>
+    <details id="bubble-details" class="bubble-meta" hidden>
+      <summary>Word details</summary>
+      <div id="bubble-meta"></div>
+    </details>
+    <div class="bubble-footer">
+      <span id="bubble-attribution"></span>
+    </div>
+  </div>
+
+  <script src="/static/tesseract/tesseract.min.js"></script>
+  <script>
+    const input = document.getElementById('image-input');
+    const cameraInput = document.getElementById('camera-input');
+    const uploadArea = document.getElementById('upload-area');
+    const chooseButton = document.getElementById('choose');
+    const takePhotoButton = document.getElementById('take-photo');
+    const convertButton = document.getElementById('convert');
+    const playButton = document.getElementById('play');
+    const pauseButton = document.getElementById('pause');
+    const readingButton = document.getElementById('reading');
+    const captionsOverlay = document.getElementById('captions-overlay');
+    const captionsText = document.getElementById('captions-text');
+    const filename = document.getElementById('filename');
+    const status = document.getElementById('status');
+    const output = document.getElementById('output');
+    const spokenOutput = document.getElementById('spoken-output');
+    const comparison = document.getElementById('comparison');
+    let imageFile = null;
+    let currentAudio = null;
+    let liveSocket = null;
+    let microphoneStream = null;
+    let audioContext = null;
+    let audioSource = null;
+    let audioProcessor = null;
+    let liveTranscript = '';
+    let stopRequested = false;
+    let autoStopTimer = null;
+    const AUTO_STOP_DELAY = 4500; // 4.5 seconds of silence to auto-stop
+
+    // Monkeytype Reading Tracker State Variables
+    let isMonkeytypeActive = false;
+    let monkeytypeWords = [];
+    let monkeytypeContexts = [];
+    let monkeytypeStatus = [];
+    let monkeytypeCurrentIndex = 0;
+    let monkeytypeStartTime = null;
+    let monkeytypeProcessedCount = 0;
+    let monkeytypeDifficultWords = [];
+    let monkeytypeDebounceTimer = null;
+
+    function getSimilarity(s1, s2) {
+      const clean = str => {
+        let normalized = str.trim()
+          .normalize('NFC')
+          .replace(/\u0D28\u0D4D\u200D/g, '\u0D7B') // ൻ
+          .replace(/\u0D30\u0D4D\u200D/g, '\u0D7C') // ർ
+          .replace(/\u0D32\u0D4D\u200D/g, '\u0D7D') // ൽ
+          .replace(/\u0D33\u0D4D\u200D/g, '\u0D7E') // ൾ
+          .replace(/\u0D23\u0D4D\u200D/g, '\u0D7F') // ൺ
+          .replace(/[\u200B-\u200D\uFEFF]/g, '')
+          .replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+          
+        normalized = normalized
+          .replace(/ൻ/g, 'ന')
+          .replace(/ർ/g, 'ര')
+          .replace(/ൽ/g, 'ല')
+          .replace(/ൾ/g, 'ള')
+          .replace(/ൺ/g, 'ണ')
+          .replace(/[്ു]+$/, '');
+        return normalized;
+      };
+      
+      s1 = clean(s1);
+      s2 = clean(s2);
+      
+      if (s1 === s2) return 1.0;
+      const len1 = s1.length;
+      const len2 = s2.length;
+      if (!len1 || !len2) return 0.0;
+      
+      const dp = Array.from({ length: len1 + 1 }, () => Array(len2 + 1).fill(0));
+      for (let i = 0; i <= len1; i++) dp[i][0] = i;
+      for (let j = 0; j <= len2; j++) dp[0][j] = j;
+      
+      for (let i = 1; i <= len1; i++) {
+        for (let j = 1; j <= len2; j++) {
+          if (s1[i - 1] === s2[j - 1]) {
+            dp[i][j] = dp[i - 1][j - 1];
+          } else {
+            dp[i][j] = 1 + Math.min(dp[i - 1][j - 1], dp[i - 1][j], dp[i][j - 1]);
+          }
+        }
+      }
+      const distance = dp[len1][len2];
+      return 1.0 - (distance / Math.max(len1, len2));
+    }
+
+    function initMonkeytype(paragraphText) {
+      const words = normalizedWords(paragraphText);
+      monkeytypeWords = words;
+      monkeytypeContexts = wordContexts(paragraphText);
+      monkeytypeStatus = Array(words.length).fill('pending');
+      monkeytypeCurrentIndex = 0;
+      monkeytypeProcessedCount = 0;
+      monkeytypeDifficultWords = [];
+      monkeytypeStartTime = Date.now();
+      isMonkeytypeActive = true;
+    }
+
+    function renderMonkeytype() {
+      comparison.innerHTML = '';
+      
+      const container = document.createElement('div');
+      container.className = 'monkeytype-container';
+      
+      const wordsDiv = document.createElement('div');
+      wordsDiv.className = 'monkeytype-words';
+      
+      monkeytypeWords.forEach((word, index) => {
+        const span = document.createElement('span');
+        let state = monkeytypeStatus[index];
+        if (index === monkeytypeCurrentIndex) {
+          state = 'current';
+          span.title = 'Focus word: read this now';
+        } else if (state === 'pending') {
+          span.title = 'Pending word';
+        } else if (state === 'correct') {
+          span.title = 'Pronounced correctly';
+        } else if (state === 'wrong') {
+          span.title = 'Pronounced incorrectly';
+        }
+        
+        span.className = `monkeytype-word ${state}`;
+        setDictionaryContext(span, monkeytypeContexts[index]);
+        span.textContent = word;
+        wordsDiv.appendChild(span);
+      });
+      
+      container.appendChild(wordsDiv);
+      comparison.appendChild(container);
+    }
+
+    function alignReadingDP(expectedWords, spokenWords, similarityThreshold = 0.70) {
+      const m = expectedWords.length;
+      const n = spokenWords.length;
+      
+      if (m === 0) return [];
+      if (n === 0) return Array(m).fill('pending');
+      
+      const getMatchCost = (w1, w2) => {
+        const sim = getSimilarity(w1, w2);
+        if (sim >= 0.70) return 1.0 - sim;
+        if (sim >= 0.45 || w1.includes(w2) || w2.includes(w1)) return 1.2 - sim;
+        return 1.5;
+      };
+      
+      const createSandhiVariants = (w1, w2) => {
+        const w1Clean = w1.trim();
+        const w2Clean = w2.trim();
+        const variants = [
+          w1Clean + w2Clean,
+          w1Clean + ' ' + w2Clean
+        ];
+        if (w1Clean.endsWith('ത്ത്') && w2Clean.startsWith('ഉ')) {
+          variants.push(w1Clean.slice(0, -2) + 'ത്തു' + w2Clean.slice(1));
+        } else if (w1Clean.endsWith('്') && w2Clean.startsWith('ഉ')) {
+          variants.push(w1Clean.slice(0, -1) + 'ു' + w2Clean.slice(1));
+        } else if (w1Clean.endsWith('്') && w2Clean.startsWith('ആ')) {
+          variants.push(w1Clean.slice(0, -1) + 'ാ' + w2Clean.slice(1));
+        } else if (w1Clean.endsWith('്') && w2Clean.startsWith('ഇ')) {
+          variants.push(w1Clean.slice(0, -1) + 'ി' + w2Clean.slice(1));
+        } else if (w1Clean.endsWith('ം') && w2Clean.startsWith('ഉ')) {
+          variants.push(w1Clean.slice(0, -1) + 'മു' + w2Clean.slice(1));
+        }
+        return variants;
+      };
+      
+      const getSandhiSimilarity = (w1, w2, target) => {
+        const vars = createSandhiVariants(w1, w2);
+        let maxSim = 0;
+        vars.forEach(v => {
+          const sim = getSimilarity(v, target);
+          if (sim > maxSim) maxSim = sim;
+        });
+        return maxSim;
+      };
+      
+      const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(Infinity));
+      dp[0][0] = 0.0;
+      
+      for (let i = 1; i <= m; i++) dp[i][0] = dp[i-1][0] + 1.0;
+      for (let j = 1; j <= n; j++) dp[0][j] = dp[0][j-1] + 1.0;
+      
+      for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+          const costDel = dp[i-1][j] + 1.0;
+          const costIns = dp[i][j-1] + 1.0;
+          const costMatch = dp[i-1][j-1] + getMatchCost(expectedWords[i-1], spokenWords[j-1]);
+          
+          let costMatch2to1 = Infinity;
+          if (i >= 2) {
+            const sim = getSandhiSimilarity(expectedWords[i-2], expectedWords[i-1], spokenWords[j-1]);
+            if (sim >= similarityThreshold) costMatch2to1 = dp[i-2][j-1] + (1.0 - sim);
+          }
+          
+          let costMatch1to2 = Infinity;
+          if (j >= 2) {
+            const sim = getSandhiSimilarity(spokenWords[j-2], spokenWords[j-1], expectedWords[i-1]);
+            if (sim >= similarityThreshold) costMatch1to2 = dp[i-1][j-2] + (1.0 - sim);
+          }
+          
+          dp[i][j] = Math.min(costDel, costIns, costMatch, costMatch2to1, costMatch1to2);
+        }
+      }
+      
+      const expectedStatus = Array(m).fill('pending');
+      let i = m, j = n;
+      while (i > 0 || j > 0) {
+        if (i > 0 && j > 0) {
+          const cost = getMatchCost(expectedWords[i-1], spokenWords[j-1]);
+          if (Math.abs(dp[i][j] - (dp[i-1][j-1] + cost)) < 1e-5) {
+            const sim = getSimilarity(expectedWords[i-1], spokenWords[j-1]);
+            let status = 'wrong';
+            if (sim >= 0.70) {
+              status = 'correct';
+            } else if (sim >= 0.45 || expectedWords[i-1].includes(spokenWords[j-1]) || spokenWords[j-1].includes(expectedWords[i-1])) {
+              status = 'partial';
+            }
+            expectedStatus[i-1] = status;
+            i--; j--;
+            continue;
+          }
+        }
+        if (i >= 2 && j > 0) {
+          const sim = getSandhiSimilarity(expectedWords[i-2], expectedWords[i-1], spokenWords[j-1]);
+          if (sim >= similarityThreshold && Math.abs(dp[i][j] - (dp[i-2][j-1] + (1.0 - sim))) < 1e-5) {
+            expectedStatus[i-1] = 'correct';
+            expectedStatus[i-2] = 'correct';
+            i -= 2; j--;
+            continue;
+          }
+        }
+        if (i > 0 && j >= 2) {
+          const sim = getSandhiSimilarity(spokenWords[j-2], spokenWords[j-1], expectedWords[i-1]);
+          if (sim >= similarityThreshold && Math.abs(dp[i][j] - (dp[i-1][j-2] + (1.0 - sim))) < 1e-5) {
+            expectedStatus[i-1] = 'correct';
+            i--; j -= 2;
+            continue;
+          }
+        }
+        if (i > 0 && Math.abs(dp[i][j] - (dp[i-1][j] + 1.0)) < 1e-5) {
+          expectedStatus[i-1] = 'pending';
+          i--;
+          continue;
+        }
+        if (j > 0 && Math.abs(dp[i][j] - (dp[i][j-1] + 1.0)) < 1e-5) {
+          j--;
+          continue;
+        }
+        if (i > 0 && j > 0) {
+          i--; j--;
+        } else if (i > 0) {
+          i--;
+        } else if (j > 0) {
+          j--;
+        }
+      }
+      
+      return expectedStatus;
+    }
+
+    function showMonkeytypeSummary() {
+      const total = monkeytypeWords.length;
+      const correctCount = monkeytypeStatus.filter(s => s === 'correct').length;
+      const partialCount = monkeytypeStatus.filter(s => s === 'partial').length;
+      const wrongCount = total - (correctCount + partialCount);
+      
+      const weightedScore = correctCount + (0.5 * partialCount);
+      const accuracy = total > 0 ? Math.round((weightedScore / total) * 100) : 0;
+      
+      const durationSeconds = Math.round((Date.now() - monkeytypeStartTime) / 1000);
+      const durationFormatted = durationSeconds >= 60 
+        ? `${Math.floor(durationSeconds / 60)}m ${durationSeconds % 60}s`
+        : `${durationSeconds}s`;
+      
+      // Collect all words needing practice (Orange or Red)
+      const difficultList = [];
+      monkeytypeWords.forEach((word, idx) => {
+        const st = monkeytypeStatus[idx];
+        if (st === 'partial' || st === 'wrong' || st === 'pending') {
+          if (!difficultList.includes(word)) {
+            difficultList.push(word);
+          }
+        }
+      });
+      
+      // Analyze patterns (long words, conjunct consonants, skipped words)
+      const observations = [];
+      let hasLongWordIssue = false;
+      let hasConjunctIssue = false;
+      let hasSkippedIssue = false;
+      
+      monkeytypeWords.forEach((word, idx) => {
+        const status = monkeytypeStatus[idx];
+        if (status === 'partial' || status === 'wrong' || status === 'pending') {
+          if (status === 'pending') {
+            hasSkippedIssue = true;
+          } else {
+            if (word.length > 7) hasLongWordIssue = true;
+            // Malayalam conjunct contains a virama '്' (\u0D4D) not at the end of the word
+            if (word.slice(0, -1).includes('\u0D4D')) hasConjunctIssue = true;
+          }
+        }
+      });
+      
+      if (hasLongWordIssue) observations.push("Difficulty with long Malayalam words");
+      if (hasConjunctIssue) observations.push("Difficulty reading words containing കൂട്ടക്ഷരങ്ങൾ (conjunct consonants)");
+      if (hasSkippedIssue) observations.push("Skipped some words during reading");
+      if (observations.length === 0 && accuracy > 90) {
+        observations.push("Smooth word connections and steady rhythm");
+      }
+      
+      comparison.innerHTML = '';
+      
+      const summaryDiv = document.createElement('div');
+      summaryDiv.className = 'monkeytype-summary';
+      
+      // 1. Continuous Paragraph Color-Coded Visualization
+      const paragraphHTML = monkeytypeWords.map((word, idx) => {
+        const status = monkeytypeStatus[idx];
+        let icon = '🟢';
+        let className = 'correct';
+        if (status === 'partial') {
+          icon = '🟠';
+          className = 'partial';
+        } else if (status === 'wrong' || status === 'pending') {
+          icon = '🔴';
+          className = 'wrong';
+        }
+        return `<span class="result-word ${className}" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="definition-bubble" data-word="${escapeHtml(monkeytypeContexts[idx]?.word || word)}" data-context="${escapeHtml(monkeytypeContexts[idx]?.context)}">${icon} ${escapeHtml(word)}</span>`;
+      }).join(' ');
+
+      summaryDiv.innerHTML = `
+        <h3>Reading Session Result</h3>
+        
+        <div class="reading-result-paragraph">
+          ${paragraphHTML}
+        </div>
+        
+        <div class="summary-grid">
+          <div class="summary-card">
+            <span class="value">${accuracy}%</span>
+            <span class="label">Reading Accuracy</span>
+          </div>
+          <div class="summary-card">
+            <span class="value" style="color: #22c55e;">${correctCount}</span>
+            <span class="label">🟢 Correct</span>
+          </div>
+          <div class="summary-card">
+            <span class="value" style="color: #f97316;">${partialCount}</span>
+            <span class="label">🟠 Partial</span>
+          </div>
+          <div class="summary-card">
+            <span class="value" style="color: #ef4444;">${wrongCount}</span>
+            <span class="label">🔴 Incorrect</span>
+          </div>
+          <div class="summary-card">
+            <span class="value">${durationFormatted}</span>
+            <span class="label">Reading Duration</span>
+          </div>
+        </div>
+        
+        ${difficultList.length > 0 ? `
+          <div class="difficult-section">
+            <p class="section-title">Difficult Words to Practice:</p>
+            <div class="difficult-words-list">
+              ${difficultList.map(w => `<span class="difficult-word-badge">${w}</span>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="tutor-feedback-section" id="tutor-feedback-section">
+          <div class="tutor-feedback-title">
+            <svg style="width: 20px; height: 20px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+              <line x1="12" y1="19" x2="12" y2="22"></line>
+            </svg>
+            AI Reading Tutor Feedback
+          </div>
+          <div id="tutor-feedback-loading" class="tutor-loading">
+            <span class="spinner"></span> Preparing your tutor's audio & text feedback...
+          </div>
+          <div id="tutor-feedback-content" class="tutor-feedback-content hidden">
+            <p id="tutor-feedback-text" class="tutor-text"></p>
+            
+            <div class="tutor-voice-container" id="tutor-voice-section">
+              <p class="section-title">Listen to Your Tutor:</p>
+              <div class="voice-controls">
+                <button type="button" id="tutor-play-btn" class="voice-btn">▶ Play</button>
+                <button type="button" id="tutor-pause-btn" class="voice-btn" disabled>⏸ Pause</button>
+                <button type="button" id="tutor-replay-btn" class="voice-btn">🔄 Replay</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="summary-actions">
+          ${difficultList.length > 0 ? `
+            <button type="button" id="practice-difficult-btn" class="practice-btn">Practice Difficult Words</button>
+          ` : ''}
+          <button type="button" id="restart-reading-btn" class="restart-btn">Restart Reading</button>
+        </div>
+      `;
+      
+      comparison.appendChild(summaryDiv);
+      
+      // Wire up buttons
+      const practiceBtn = document.getElementById('practice-difficult-btn');
+      if (practiceBtn) {
+        practiceBtn.addEventListener('click', () => {
+          output.value = difficultList.join(' ');
+          initMonkeytype(output.value);
+          renderMonkeytype();
+          startLiveReading();
+        });
+      }
+      
+      const restartBtn = document.getElementById('restart-reading-btn');
+      if (restartBtn) {
+        restartBtn.addEventListener('click', () => {
+          initMonkeytype(output.value);
+          renderMonkeytype();
+          startLiveReading();
+        });
+      }
+
+      // Clean up any old tutor audio
+      if (tutorAudio) {
+        try { tutorAudio.pause(); } catch(e) {}
+        tutorAudio = null;
+      }
+
+      // Request feedback asynchronously
+      const averageSpeedWPM = durationSeconds > 0 ? `${Math.round(total / (durationSeconds / 60))} WPM` : '0 WPM';
+      fetchTutorFeedback({
+        totalWords: total,
+        correctWords: correctCount,
+        partialWords: partialCount,
+        incorrectWords: wrongCount,
+        accuracy: accuracy,
+        readingTime: durationFormatted,
+        averageSpeed: averageSpeedWPM,
+        incorrectWordList: monkeytypeWords.flatMap((word, index) =>
+          monkeytypeStatus[index] === 'wrong' ? [monkeytypeContexts[index]?.word || word] : []
+        ),
+        incorrectWordContexts: monkeytypeWords.flatMap((word, index) =>
+          monkeytypeStatus[index] === 'wrong' ? [monkeytypeContexts[index] || { word, context: '' }] : []
+        ).slice(0, 12),
+        partialWordList: monkeytypeWords.filter((w, idx) => monkeytypeStatus[idx] === 'partial'),
+        observations: observations
+      });
+    }
+
+    let tutorAudio = null;
+
+    async function fetchTutorFeedback(report) {
+      const loadingDiv = document.getElementById('tutor-feedback-loading');
+      const contentDiv = document.getElementById('tutor-feedback-content');
+      const textP = document.getElementById('tutor-feedback-text');
+      
+      try {
+        const response = await fetch('/api/tutor_feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(report)
+        });
+        
+        if (!response.ok) throw new Error('Failed to generate feedback');
+        
+        const data = await response.json();
+        
+        if (loadingDiv) loadingDiv.classList.add('hidden');
+        if (contentDiv) contentDiv.classList.remove('hidden');
+        if (textP) textP.textContent = data.feedback_text;
+        
+        if (data.audio_base64) {
+          const bytes = Uint8Array.from(atob(data.audio_base64), char => char.charCodeAt(0));
+          const audioBlob = new Blob([bytes], { type: 'audio/wav' });
+          const audioUrl = URL.createObjectURL(audioBlob);
+          
+          if (tutorAudio) {
+            tutorAudio.pause();
+          }
+          tutorAudio = new Audio(audioUrl);
+          
+          const playBtn = document.getElementById('tutor-play-btn');
+          const pauseBtn = document.getElementById('tutor-pause-btn');
+          const replayBtn = document.getElementById('tutor-replay-btn');
+          
+          tutorAudio.addEventListener('play', () => {
+            if (playBtn) {
+              playBtn.disabled = true;
+              playBtn.classList.add('playing');
+              playBtn.textContent = '🔊 Playing';
+            }
+            if (pauseBtn) pauseBtn.disabled = false;
+          });
+          
+          tutorAudio.addEventListener('pause', () => {
+            if (playBtn) {
+              playBtn.disabled = false;
+              playBtn.classList.remove('playing');
+              playBtn.textContent = '▶ Play';
+            }
+            if (pauseBtn) pauseBtn.disabled = true;
+          });
+          
+          tutorAudio.addEventListener('ended', () => {
+            if (playBtn) {
+              playBtn.disabled = false;
+              playBtn.classList.remove('playing');
+              playBtn.textContent = '▶ Play';
+            }
+            if (pauseBtn) pauseBtn.disabled = true;
+          });
+          
+          if (playBtn) {
+            playBtn.onclick = () => tutorAudio.play();
+          }
+          if (pauseBtn) {
+            pauseBtn.onclick = () => tutorAudio.pause();
+          }
+          if (replayBtn) {
+            replayBtn.onclick = () => {
+              tutorAudio.currentTime = 0;
+              tutorAudio.play();
+            };
+          }
+          
+          // Auto-play the feedback audio
+          tutorAudio.play().catch(err => console.warn('Audio auto-play blocked by browser:', err));
+        } else {
+          // Hide voice section if no audio returned
+          const voiceSec = document.getElementById('tutor-voice-section');
+          if (voiceSec) voiceSec.classList.add('hidden');
+        }
+      } catch (err) {
+        console.error('Error fetching tutor feedback:', err);
+        if (loadingDiv) {
+          loadingDiv.textContent = 'Could not load tutor feedback at this time. Please check your connection.';
+        }
+      }
+    }
+
+    function selectFile(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        status.textContent = 'Please choose a valid image file.';
+        return;
+      }
+      imageFile = file;
+      filename.textContent = file.name;
+      convertButton.disabled = false;
+      status.textContent = '';
+    }
+
+    chooseButton.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => selectFile(input.files[0]));
+    takePhotoButton.addEventListener('click', () => cameraInput.click());
+    cameraInput.addEventListener('change', () => selectFile(cameraInput.files[0]));
+    ['dragenter', 'dragover'].forEach(eventName => uploadArea.addEventListener(eventName, event => {
+      event.preventDefault();
+      uploadArea.classList.add('dragging');
+    }));
+    ['dragleave', 'drop'].forEach(eventName => uploadArea.addEventListener(eventName, event => {
+      event.preventDefault();
+      uploadArea.classList.remove('dragging');
+    }));
+    uploadArea.addEventListener('drop', event => selectFile(event.dataTransfer.files[0]));
+
+    async function processImageLocalTesseract(file) {
+      status.textContent = 'Extracting Malayalam text…';
+      const worker = await Tesseract.createWorker('mal', 1, {
+        workerPath: '/static/tesseract/worker.min.js',
+        corePath: '/static/tesseract/',
+        langPath: '/static/tesseract/tessdata/',
+        logger: message => {
+          if (message.status === 'recognizing text') {
+            status.textContent = `Extracting Malayalam text… ${Math.round(message.progress * 100)}%`;
+          }
+        }
+      });
+
+      const result = await worker.recognize(file);
+      await worker.terminate();
+      return result.data.text;
+    }
+
+    let rawOcrText = '';
+    const recoverRaw = document.getElementById('recover-raw');
+    recoverRaw.addEventListener('click', () => {
+      output.value = rawOcrText;
+      output.dispatchEvent(new Event('input'));
+      recoverRaw.hidden = true;
+    });
+
+    async function restoreOcrText(text) {
+      const response = await fetch('/api/clean', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }), signal: AbortSignal.timeout(100000)
+      });
+      if (!response.ok) throw new Error('Correction unavailable');
+      return response.json();
+    }
+
+    convertButton.addEventListener('click', async () => {
+      if (!imageFile) return;
+      const file = imageFile;
+      recoverRaw.hidden = true;
+      convertButton.disabled = true;
+      output.value = '';
+
+      try {
+        const draft = await processImageLocalTesseract(file);
+        if (file !== imageFile) return;
+        rawOcrText = draft;
+        let text = normalizeOcrText(draft);
+        let formatted = false;
+
+        if (navigator.onLine && text.trim()) {
+          try {
+            status.textContent = 'Correcting Malayalam characters…';
+            const result = await restoreOcrText(text);
+            if (typeof result.formatted === 'boolean' && typeof result.cleaned_text === 'string' && result.cleaned_text.trim()) {
+              text = result.cleaned_text;
+              formatted = result.formatted;
+            }
+          } catch (error) {
+            console.warn('OpenAI OCR correction unavailable:', error);
+          }
+        }
+
+        if (file !== imageFile) return;
+        status.textContent = 'Formatting extracted text…';
+        recoverRaw.hidden = text === rawOcrText;
+        output.value = text;
+        const hasText = Boolean(text.trim());
+        const isOnline = navigator.onLine;
+        playButton.disabled = !hasText || !isOnline;
+        readingButton.disabled = !hasText || !isOnline;
+        await renderComparison(output.value, '');
+        status.textContent = hasText
+          ? formatted ? 'Conversion completed.' : 'Conversion completed. AI correction unavailable. Please review the OCR draft.'
+          : 'No text was recognized. Try a clearer photo.';
+      } catch (error) {
+        console.error(error);
+        if (file === imageFile) status.textContent = 'Conversion failed. Please try another image.';
+      } finally {
+        if (file === imageFile) convertButton.disabled = false;
+      }
+    });
+
+    // Real-time output text change listener
+    output.addEventListener('input', () => {
+      const hasText = Boolean(output.value.trim());
+      const isOnline = navigator.onLine;
+      playButton.disabled = !hasText || !isOnline;
+      readingButton.disabled = !hasText || !isOnline;
+      renderComparison(output.value, liveTranscript);
+    });
+
+    playButton.addEventListener('click', async () => {
+      const text = output.value.trim();
+      if (!text) return;
+      playButton.disabled = true;
+      status.innerHTML = '<span class="spinner"></span>Creating speech...';
+      try {
+        const response = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Speech generation failed.');
+        const bytes = Uint8Array.from(atob(payload.audio), character => character.charCodeAt(0));
+        if (currentAudio) currentAudio.pause();
+        currentAudio = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })));
+        currentAudio.addEventListener('ended', () => {
+          pauseButton.disabled = true;
+          pauseButton.textContent = 'Pause';
+          status.textContent = 'Playback complete.';
+        });
+        await currentAudio.play();
+        pauseButton.disabled = false;
+        pauseButton.textContent = 'Pause';
+        status.textContent = 'Playing audio.';
+      } catch (error) {
+        console.error(error);
+        status.textContent = error.message || 'Speech generation failed.';
+      } finally {
+        playButton.disabled = false;
+      }
+    });
+
+    pauseButton.addEventListener('click', async () => {
+      if (!currentAudio) return;
+      if (currentAudio.paused) {
+        await currentAudio.play();
+        pauseButton.textContent = 'Pause';
+        status.textContent = 'Playing audio.';
+      } else {
+        currentAudio.pause();
+        pauseButton.textContent = 'Resume';
+        status.textContent = 'Audio paused.';
+      }
+    });
+
+    function normalizedWords(text) {
+      if (!text) return [];
+      let cleaned = text.normalize('NFC')
+        .replace(/\u0D28\u0D4D\u200D/g, '\u0D7B') // ൻ
+        .replace(/\u0D30\u0D4D\u200D/g, '\u0D7C') // ർ
+        .replace(/\u0D32\u0D4D\u200D/g, '\u0D7D') // ൽ
+        .replace(/\u0D33\u0D4D\u200D/g, '\u0D7E') // ൾ
+        .replace(/\u0D23\u0D4D\u200D/g, '\u0D7F') // ൺ
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ');
+      return cleaned.trim().split(/\s+/).filter(Boolean);
+    }
+    async function renderComparison(expectedText, spokenText) {
+      const expected = normalizedWords(expectedText);
+      const spoken = normalizedWords(spokenText);
+      const expectedContexts = wordContexts(expectedText);
+      const spokenContexts = wordContexts(spokenText);
+
+      if (!expected.length) {
+        comparison.innerHTML = '';
+        return;
+      }
+
+      // Default state before reading starts
+      if (!spoken.length) {
+        comparison.innerHTML = '';
+        const targetLabel = document.createElement('div');
+        targetLabel.className = 'section-label';
+        targetLabel.textContent = 'Book Text (Hover, tap or press Enter on a word for its meaning)';
+        comparison.append(targetLabel);
+
+        const expectedContainer = document.createElement('div');
+        expectedContainer.className = 'expected-words-container passage-preview';
+        const source = dictionaryNormalize(expectedText);
+        let end = 0;
+        let index = 0;
+        for (const match of source.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+          expectedContainer.append(source.slice(end, match.index));
+          const span = document.createElement('span');
+          span.className = 'word';
+          setDictionaryContext(span, expectedContexts[index++]);
+          span.textContent = match[0];
+          expectedContainer.append(span);
+          end = match.index + match[0].length;
+        }
+        expectedContainer.append(source.slice(end));
+        comparison.append(expectedContainer);
+        return;
+      }
+
+      // Try server-side Sandhi-tolerant alignment first
+      let expectedStatus = [];
+      let spokenStatus = [];
+      try {
+        const resp = await fetch('/api/compare_reading', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expected: expectedText, spoken: spokenText })
+        });
+        if (resp.ok) {
+          const alignData = await resp.json();
+          expectedStatus = alignData.expected_status || [];
+          spokenStatus = alignData.spoken_status || [];
+        }
+      } catch (e) {
+        // Fall back to client alignment if offline
+      }
+
+      const m = expected.length;
+      const n = spoken.length;
+
+      if (!expectedStatus.length || expectedStatus.length !== m) {
+        // Fallback sequence alignment
+        const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+        for (let i = 0; i <= m; i++) dp[i][0] = i;
+        for (let j = 0; j <= n; j++) dp[0][j] = j;
+
+        for (let i = 1; i <= m; i++) {
+          for (let j = 1; j <= n; j++) {
+            if (expected[i - 1] === spoken[j - 1]) {
+              dp[i][j] = dp[i - 1][j - 1];
+            } else {
+              dp[i][j] = 1 + Math.min(dp[i - 1][j - 1], dp[i - 1][j], dp[i][j - 1]);
+            }
+          }
+        }
+
+        expectedStatus = Array(m).fill('missing');
+        spokenStatus = Array(n).fill('extra');
+        let i = m, j = n;
+        while (i > 0 || j > 0) {
+          if (i > 0 && j > 0 && expected[i - 1] === spoken[j - 1]) {
+            expectedStatus[i - 1] = 'correct';
+            spokenStatus[j - 1] = 'correct';
+            i--; j--;
+          } else if (i > 0 && (j === 0 || (dp[i - 1][j] <= dp[i - 1][j - 1] && dp[i - 1][j] <= dp[i][j - 1]))) {
+            expectedStatus[i - 1] = 'missing';
+            i--;
+          } else if (j > 0 && (i === 0 || (dp[i][j - 1] <= dp[i - 1][j - 1] && dp[i][j - 1] <= dp[i - 1][j]))) {
+            spokenStatus[j - 1] = 'extra';
+            j--;
+          } else {
+            expectedStatus[i - 1] = 'wrong';
+            spokenStatus[j - 1] = 'wrong';
+            i--; j--;
+          }
+        }
+      }
+
+      // Calculate statistics
+      const correctCount = expectedStatus.filter(s => s === 'correct').length;
+      const wrongCount = expectedStatus.filter(s => s === 'wrong').length + spokenStatus.filter(s => s === 'extra').length;
+      const missingCount = expectedStatus.filter(s => s === 'missing').length;
+      const accuracy = Math.round((correctCount / m) * 100);
+
+      comparison.innerHTML = '';
+
+      // 1. Stats Bar
+      const statsDiv = document.createElement('div');
+      statsDiv.className = 'comparison-stats';
+      statsDiv.innerHTML = `
+        <span class="stat-badge accuracy">${accuracy}% Accuracy</span>
+        <span class="stat-badge correct">✓ ${correctCount} Correct</span>
+        ${wrongCount > 0 ? `<span class="stat-badge wrong">✗ ${wrongCount} Said Wrong</span>` : ''}
+        ${missingCount > 0 ? `<span class="stat-badge missing">? ${missingCount} Missing</span>` : ''}
+      `;
+      comparison.append(statsDiv);
+
+      // 2. Expected Text Container
+      const targetLabel = document.createElement('div');
+      targetLabel.className = 'section-label';
+      targetLabel.textContent = 'Reading Guide (Yellow = Focus Word, Green = Correct, Red = Needs Review):';
+      comparison.append(targetLabel);
+
+      const expectedContainer = document.createElement('div');
+      expectedContainer.className = 'expected-words-container';
+
+      // Pointer focus is the first unattempted word
+      let currentWordIndex = expectedStatus.findIndex(s => s === 'missing');
+      if (currentWordIndex === -1 && liveSocket) {
+        currentWordIndex = expectedStatus.length - 1;
+      }
+
+      expected.forEach((word, index) => {
+        const span = document.createElement('span');
+        const statusClass = expectedStatus[index]; // 'correct', 'wrong', 'missing'
+        let stateClass = ` ${statusClass}`;
+        
+        if (index === currentWordIndex && liveSocket) {
+          stateClass = ' current';
+          span.title = 'Focus word: read this word next';
+        } else if (statusClass === 'missing') {
+          stateClass = ' pending';
+          span.title = 'Pending word';
+        } else if (statusClass === 'correct') {
+          span.title = 'Pronounced correctly';
+        } else if (statusClass === 'wrong') {
+          span.title = 'Pronounced incorrectly';
+        }
+        
+        span.className = `word${stateClass}`;
+        setDictionaryContext(span, expectedContexts[index]);
+        span.textContent = word;
+        expectedContainer.append(span);
+      });
+      comparison.append(expectedContainer);
+
+      // 3. Transcribed Speech Section
+      const transcriptSection = document.createElement('div');
+      transcriptSection.className = 'transcript-section';
+
+      const spokenLabel = document.createElement('div');
+      spokenLabel.className = 'section-label';
+      spokenLabel.textContent = 'Transcribed Speech:';
+      transcriptSection.append(spokenLabel);
+
+      const spokenContainer = document.createElement('div');
+      spokenContainer.className = 'spoken-words-container';
+
+      spoken.forEach((word, index) => {
+        const span = document.createElement('span');
+        const statusClass = spokenStatus[index] === 'correct' ? 'correct' : 'wrong';
+        span.className = `spoken-word ${statusClass}`;
+        setDictionaryContext(span, spokenContexts[index]);
+        span.textContent = word;
+        spokenContainer.append(span);
+      });
+
+      transcriptSection.append(spokenContainer);
+      comparison.append(transcriptSection);
+    }
+
+    function pcmChunkToBase64(samples, sourceRate) {
+      const ratio = sourceRate / 16000;
+      const length = Math.round(samples.length / ratio);
+      const bytes = new Uint8Array(length * 2);
+      for (let index = 0; index < length; index++) {
+        const sample = Math.max(-1, Math.min(1, samples[Math.min(samples.length - 1, Math.floor(index * ratio))]));
+        const value = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+        bytes[index * 2] = value & 0xff;
+        bytes[index * 2 + 1] = (value >> 8) & 0xff;
+      }
+      
+      let binary = '';
+      const chunkSize = 8192;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        const chunk = bytes.subarray(i, i + chunkSize);
+        binary += String.fromCharCode.apply(null, chunk);
+      }
+      return btoa(binary);
+    }
+
+    function cleanupAudio() {
+      if (autoStopTimer) {
+        clearTimeout(autoStopTimer);
+        autoStopTimer = null;
+      }
+      if (monkeytypeDebounceTimer) {
+        clearTimeout(monkeytypeDebounceTimer);
+        monkeytypeDebounceTimer = null;
+      }
+      if (audioProcessor) {
+        try { audioProcessor.disconnect(); } catch (e) {}
+        audioProcessor = null;
+      }
+      if (audioSource) {
+        try { audioSource.disconnect(); } catch (e) {}
+        audioSource = null;
+      }
+      if (audioContext) {
+        try {
+          if (audioContext.state !== 'closed') audioContext.close();
+        } catch (e) {}
+        audioContext = null;
+      }
+      if (microphoneStream) {
+        try { microphoneStream.getTracks().forEach(track => track.stop()); } catch (e) {}
+        microphoneStream = null;
+      }
+      if (liveSocket) {
+        const socketToClose = liveSocket;
+        liveSocket = null;
+        try { if (socketToClose.readyState === WebSocket.OPEN) socketToClose.close(); } catch (e) {}
+      }
+      if (captionsOverlay) captionsOverlay.classList.add('hidden');
+      if (captionsText) captionsText.textContent = '';
+      if (readingButton) {
+        readingButton.disabled = false;
+        readingButton.textContent = 'Start Reading';
+        readingButton.classList.remove('active-reading');
+      }
+      if (tutorAudio) {
+        try { tutorAudio.pause(); } catch(e) {}
+        tutorAudio = null;
+      }
+    }
+
+    function mergeTranscripts(oldText, newText) {
+      const oldClean = oldText.trim();
+      const newClean = newText.trim();
+      if (!oldClean) return newClean;
+      if (!newClean) return oldClean;
+
+      const oldWords = oldClean.split(/\s+/);
+      const newWords = newClean.split(/\s+/);
+
+      if (newClean.startsWith(oldClean)) {
+        return newClean;
+      }
+
+      let bestOverlap = 0;
+      const maxOverlap = Math.min(oldWords.length, newWords.length);
+
+      for (let size = 1; size <= maxOverlap; size++) {
+        const suffix = oldWords.slice(oldWords.length - size);
+        const prefix = newWords.slice(0, size);
+        
+        let match = true;
+        for (let k = 0; k < size; k++) {
+          if (getSimilarity(suffix[k], prefix[k]) < 0.7) {
+            match = false;
+            break;
+          }
+        }
+        if (match) {
+          bestOverlap = size;
+        }
+      }
+
+      if (bestOverlap > 0) {
+        return oldWords.slice(0, oldWords.length - bestOverlap).concat(newWords).join(' ');
+      }
+
+      if (oldWords.length > 0 && newWords.length === 1) {
+        const lastWord = oldWords[oldWords.length - 1];
+        if (getSimilarity(lastWord, newWords[0]) > 0.4) {
+          return oldWords.slice(0, oldWords.length - 1).concat(newWords).join(' ');
+        }
+      }
+
+      if (oldWords.length <= newWords.length && getSimilarity(oldClean, newClean) > 0.5) {
+        return newClean;
+      }
+
+      return oldWords.concat(newWords).join(' ');
+    }
+
+    function resetAutoStopTimer() {
+      // Manual stop only: do not auto-stop on silence
+      if (autoStopTimer) {
+        clearTimeout(autoStopTimer);
+        autoStopTimer = null;
+      }
+    }
+
+    function stopLiveReading() {
+      stopRequested = true;
+      if (readingButton) {
+        readingButton.disabled = true;
+        readingButton.textContent = 'Finishing...';
+        readingButton.classList.remove('active-reading');
+      }
+
+      if (isMonkeytypeActive) {
+        showMonkeytypeSummary();
+        isMonkeytypeActive = false;
+      }
+
+      cleanupAudio();
+    }
+
+    async function startLiveReading() {
+      cleanupAudio();
+
+      if (!navigator.mediaDevices?.getUserMedia || !window.WebSocket) {
+        if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+          status.textContent = 'Live microphone checking requires a secure context (HTTPS) when hosted. Please enable SSL/HTTPS on your Dokploy domain settings.';
+        } else {
+          status.textContent = 'This browser does not support live microphone checking.';
+        }
+        return;
+      }
+      if (location.protocol === 'file:') {
+        status.textContent = 'Open http://127.0.0.1:8000 instead of opening index.html directly.';
+        return;
+      }
+      try {
+        const healthResponse = await fetch('/api/health', {
+          headers: { 'ngrok-skip-browser-warning': 'true' }
+        });
+        const health = await healthResponse.json();
+        if (!health.sarvam_stt_configured) {
+          status.textContent = 'Add SARVAM_STT_API_KEY to .env and restart the local server before starting live reading.';
+          return;
+        }
+        stopRequested = false;
+        liveTranscript = '';
+        if (spokenOutput) spokenOutput.value = '';
+        comparison.innerHTML = '';
+        readingButton.disabled = true;
+        readingButton.textContent = 'Connecting...';
+
+        try {
+          microphoneStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true } });
+        } catch (err) {
+          status.textContent = 'Microphone access is required to check your reading.';
+          cleanupAudio();
+          return;
+        }
+
+        audioContext = new AudioContext();
+        if (audioContext.state === 'suspended') {
+          await audioContext.resume();
+        }
+        audioSource = audioContext.createMediaStreamSource(microphoneStream);
+        audioProcessor = audioContext.createScriptProcessor(16384, 1, 1);
+        audioProcessor.onaudioprocess = event => {
+          if (liveSocket?.readyState === WebSocket.OPEN) {
+            const data = pcmChunkToBase64(event.inputBuffer.getChannelData(0), audioContext.sampleRate);
+            liveSocket.send(JSON.stringify({ type: 'audio', data }));
+          }
+        };
+        audioSource.connect(audioProcessor);
+        audioProcessor.connect(audioContext.destination);
+
+        const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+        const socket = new WebSocket(`${scheme}://${location.host}/ws/reading`);
+        liveSocket = socket;
+
+        socket.addEventListener('open', () => {
+          if (liveSocket !== socket) return;
+          readingButton.disabled = false;
+          readingButton.textContent = 'Stop Reading';
+          readingButton.classList.add('active-reading');
+          
+          initMonkeytype(output.value);
+          renderMonkeytype();
+          status.textContent = 'Speak each word aloud. The yellow highlight shows your active reading position.';
+          
+          if (captionsOverlay) captionsOverlay.classList.remove('hidden');
+          if (captionsText) captionsText.textContent = 'Listening...';
+        });
+
+        socket.addEventListener('message', event => {
+          if (liveSocket !== socket) return;
+          const data = JSON.parse(event.data);
+          if (data.type === 'error') {
+            status.textContent = data.error;
+            cleanupAudio();
+            return;
+          }
+          const transcript = data.data?.transcript || data.transcript;
+          if (transcript) {
+            liveTranscript = mergeTranscripts(liveTranscript, transcript);
+            
+            if (isMonkeytypeActive) {
+              const spokenWords = normalizedWords(liveTranscript);
+              const statuses = alignReadingDP(monkeytypeWords, spokenWords, 0.70);
+              if (statuses && statuses.length > 0) {
+                monkeytypeStatus = statuses;
+                
+                // Find the first pending word index
+                const firstPending = statuses.findIndex(s => s === 'pending');
+                monkeytypeCurrentIndex = firstPending !== -1 ? firstPending : monkeytypeWords.length;
+                
+                // Collect difficult words
+                monkeytypeDifficultWords = [];
+                statuses.forEach((status, idx) => {
+                  if (status === 'wrong' || status === 'partial') {
+                    const w = monkeytypeWords[idx];
+                    if (!monkeytypeDifficultWords.includes(w)) {
+                      monkeytypeDifficultWords.push(w);
+                    }
+                  }
+                });
+                
+                renderMonkeytype();
+              }
+            } else {
+              if (spokenOutput) spokenOutput.value = liveTranscript;
+              renderComparison(output.value, liveTranscript);
+            }
+            
+            if (captionsText) captionsText.textContent = transcript;
+          }
+        });
+
+        socket.addEventListener('error', () => {
+          if (liveSocket !== socket) return;
+          status.textContent = 'Live transcription connection error.';
+          cleanupAudio();
+        });
+
+        socket.addEventListener('close', () => {
+          if (liveSocket === socket) {
+            cleanupAudio();
+          }
+        });
+
+      } catch (error) {
+        cleanupAudio();
+        status.textContent = 'The local server is unavailable. Start it with the Sarvam API key, then reload this page.';
+      }
+    }
+
+    readingButton.addEventListener('click', async () => {
+      if (liveSocket) {
+        stopLiveReading();
+      } else {
+        await startLiveReading();
+      }
+    });
+
+    function updateOnlineStatus() {
+      const isOnline = navigator.onLine;
+      const playBtn = document.getElementById('play');
+      const pauseBtn = document.getElementById('pause');
+      const readingBtn = document.getElementById('reading');
+      let offlineIndicator = document.getElementById('offline-indicator');
+
+      if (isOnline) {
+        if (offlineIndicator) {
+          offlineIndicator.classList.add('hidden');
+        }
+        const hasText = Boolean(output.value.trim());
+        playBtn.disabled = !hasText;
+        readingBtn.disabled = !hasText;
+        if (status.textContent.includes('Offline Mode')) {
+          status.textContent = '';
+        }
+      } else {
+        if (!offlineIndicator) {
+          offlineIndicator = document.createElement('div');
+          offlineIndicator.id = 'offline-indicator';
+          offlineIndicator.className = 'offline-indicator';
+          offlineIndicator.textContent = 'Offline Mode — Offline OCR Available (TTS/Live Reading disabled)';
+          document.body.prepend(offlineIndicator);
+        } else {
+          offlineIndicator.classList.remove('hidden');
+        }
+        playBtn.disabled = true;
+        pauseBtn.disabled = true;
+        readingBtn.disabled = true;
+        status.textContent = 'Offline Mode — Offline OCR Available (TTS/Live Reading disabled)';
+      }
+    }
+
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+    updateOnlineStatus();
+
+    // Light/Dark Theme Switching and State Management
+    const themeToggleBtn = document.getElementById('theme-toggle');
+
+    function setTheme(theme) {
+      if (theme === 'light') {
+        document.body.classList.add('light-theme');
+        localStorage.setItem('akshara-theme', 'light');
+      } else {
+        document.body.classList.remove('light-theme');
+        localStorage.setItem('akshara-theme', 'dark');
+      }
+      updateOnlineStatus();
+    }
+
+    // Load saved preference or check system prefers-color-scheme
+    const savedTheme = localStorage.getItem('akshara-theme');
+    const systemPrefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+    if (savedTheme === 'light' || (!savedTheme && systemPrefersLight)) {
+      setTheme('light');
+    } else {
+      setTheme('dark');
+    }
+
+    themeToggleBtn.addEventListener('click', () => {
+      const isCurrentlyLight = document.body.classList.contains('light-theme');
+      setTheme(isCurrentlyLight ? 'dark' : 'light');
+    });
+
+    let wordAudio = null;
+    async function playWordPronunciation(word) {
+      if (!navigator.onLine) return;
+      try {
+        const response = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: word })
+        });
+        if (!response.ok) return;
+        const payload = await response.json();
+        const bytes = Uint8Array.from(atob(payload.audio), char => char.charCodeAt(0));
+        if (wordAudio) wordAudio.pause();
+        wordAudio = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })));
+        await wordAudio.play();
+      } catch (error) {
+        console.error('Word pronunciation failed:', error);
+      }
+    }
+
+    const dictionaryWordSelector = '.monkeytype-word, .result-word, .word, .spoken-word';
+    const definitionBubble = document.getElementById('definition-bubble');
+    const dictionaryFlights = new Map();
+    const dictionaryMemory = new Map();
+    const hoverDelay = 300;
+    const hoverCapable = matchMedia('(any-hover: hover) and (any-pointer: fine)');
+    let selectedWord = null;
+    let hoverTimer, dismissTimer;
+    const dictionarySchemaVersion = 2;
+    let definitionSelection = 0;
+    let dictionaryDatabase;
+
+    function normalizeChillus(text) {
+      return text.normalize('NFC')
+        .replace(/([\u0D23\u0D28\u0D30\u0D32\u0D33\u0D15\u0D2E\u0D2F\u0D34])\u0D4D\u200D/g,
+          (_, letter) => ({
+            '\u0D23': '\u0D7A', '\u0D28': '\u0D7B', '\u0D30': '\u0D7C',
+            '\u0D32': '\u0D7D', '\u0D33': '\u0D7E', '\u0D15': '\u0D7F',
+            '\u0D2E': '\u0D54', '\u0D2F': '\u0D55', '\u0D34': '\u0D56'
+          })[letter]);
+    }
+
+    function normalizeOcrText(text) {
+      return normalizeChillus(text.replace(/\r\n?/g, '\n')).normalize('NFC');
+    }
+
+    function dictionaryNormalize(text) {
+      return normalizeChillus(text).replace(/[\u200B-\u200D\uFEFF]/g, '');
+    }
+
+    function wordContexts(text) {
+      const contexts = [];
+      const sentences = dictionaryNormalize(text).match(/[^.!?…。।॥]+[.!?…。।॥]*/gu) || [];
+      for (const sentence of sentences) {
+        const chars = Array.from(sentence.replace(/\s+/gu, ' ').trim());
+        const normalized = chars.join('');
+        let offset = 0;
+        let previousIndex = 0;
+        for (const token of normalized.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+          offset += Array.from(normalized.slice(previousIndex, token.index)).length;
+          previousIndex = token.index;
+          const start = Math.max(0, Math.min(offset - 180, chars.length - 480));
+          contexts.push({
+            word: token[0],
+            context: chars.length <= 480 ? normalized : chars.slice(start, start + 480).join('').trim()
+          });
+        }
+      }
+      return contexts;
+    }
+
+    function setDictionaryContext(element, item) {
+      if (item) {
+        element.dataset.word = item.word;
+        element.dataset.context = item.context;
+        if (/\p{L}/u.test(item.word)) {
+          element.tabIndex = 0;
+          element.setAttribute('role', 'button');
+          element.setAttribute('aria-haspopup', 'dialog');
+          element.setAttribute('aria-controls', 'definition-bubble');
+        }
+      }
+    }
+
+    function openDictionaryDatabase() {
+      if (!dictionaryDatabase) {
+        dictionaryDatabase = new Promise((resolve) => {
+          if (!window.indexedDB) return resolve(null);
+          const request = indexedDB.open(`akshara-dictionary-v${dictionarySchemaVersion}`, 1);
+          request.onupgradeneeded = () => request.result.createObjectStore('entries');
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = request.onblocked = () => resolve(null);
+        }).catch(() => null);
+      }
+      return dictionaryDatabase;
+    }
+
+    async function offlineDefinition(key, data) {
+      try {
+        const db = await openDictionaryDatabase();
+        if (!db || !window.crypto?.subtle) return null;
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+        const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        return await new Promise((resolve) => {
+          const transaction = db.transaction('entries', data ? 'readwrite' : 'readonly');
+          const entries = transaction.objectStore('entries');
+          const request = data
+            ? entries.put({ data, expires: Date.now() + data.cache_ttl * 1000 }, id)
+            : entries.get(id);
+          transaction.oncomplete = () => {
+            const row = request.result;
+            resolve(row?.expires > Date.now() && ['freedictionaryapi', 'openai'].includes(row.data?.provider) && row.data.found
+              ? { ...row.data, cache_ttl: Math.floor((row.expires - Date.now()) / 1000) } : null);
+          };
+          transaction.onabort = transaction.onerror = () => resolve(null);
+        });
+      } catch {
+        return null;
+      }
+    }
+
+    function rememberDefinition(key, data) {
+      if (dictionaryMemory.size >= 200) dictionaryMemory.delete(dictionaryMemory.keys().next().value);
+      dictionaryMemory.set(key, { data, expires: Date.now() + data.cache_ttl * 1000 });
+    }
+
+    async function requestDefinition(word, context, selection) {
+      const key = JSON.stringify(['hybrid-v3', word, context]);
+      for (const id of [word, key]) {
+        const cached = dictionaryMemory.get(id);
+        if (cached?.expires > Date.now()) return cached.data;
+        dictionaryMemory.delete(id);
+      }
+      if (dictionaryFlights.has(key)) return dictionaryFlights.get(key);
+      // Keep at most two outstanding lookups. Drop queued words the reader has left.
+      while (dictionaryFlights.size >= 2) {
+        await Promise.race(dictionaryFlights.values());
+        if (selection !== definitionSelection) return null;
+        if (dictionaryFlights.has(key)) return dictionaryFlights.get(key);
+      }
+      const offline = async () => {
+        const saved = await offlineDefinition(key) || await offlineDefinition(word);
+        return saved || { error: 'offline' };
+      };
+      const result = (async () => {
+        if (!navigator.onLine) return offline();
+        try {
+          const response = await fetch('/api/define', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+            body: JSON.stringify({ word, context }), signal: AbortSignal.timeout(45000)
+          });
+          if (response.status === 429) return { error: 'rate_limited' };
+          const data = await response.json();
+          if (!response.ok) return { error: data.error || 'unavailable' };
+          if (data.found && data.cache_ttl > 0 && !data.partial_match && !data.uncertain) {
+            const id = data.context_free && data.provider === 'freedictionaryapi' ? word : key;
+            rememberDefinition(id, data);
+            void offlineDefinition(id, data);
+          }
+          return data;
+        } catch {
+          return offline();
+        }
+      })();
+      dictionaryFlights.set(key, result);
+      try { return await result; }
+      finally { dictionaryFlights.delete(key); }
+    }
+
+    function placeBubble() {
+      if (!selectedWord || window.innerWidth <= 600) return;
+      const rect = selectedWord.getBoundingClientRect();
+      const above = rect.top - 16, below = window.innerHeight - rect.bottom - 16;
+      const space = Math.max(above, below);
+      definitionBubble.style.maxHeight = Math.min(window.innerHeight * .65, Math.max(140, space)) + 'px';
+      const { width, height } = definitionBubble.getBoundingClientRect();
+      const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + (rect.width - width) / 2));
+      const top = above >= height || above > below ? rect.top - height - 8 : rect.bottom + 8;
+      definitionBubble.style.left = left + 'px';
+      definitionBubble.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + 'px';
+    }
+
+    document.getElementById('bubble-details').addEventListener('toggle', placeBubble);
+    window.addEventListener('resize', placeBubble);
+    window.addEventListener('scroll', placeBubble, { passive: true });
+
+    async function showWordDefinition(element) {
+      clearTimeout(dismissTimer);
+      clearTimeout(hoverTimer);
+      if (!element.isConnected || element === selectedWord) return;
+      const word = dictionaryNormalize(element.dataset.word || element.textContent).trim();
+      if (!/\p{L}/u.test(word)) return;
+      selectedWord = element;
+      definitionBubble.scrollTop = 0;
+      const selection = ++definitionSelection;
+      const content = document.getElementById('bubble-content');
+      const details = document.getElementById('bubble-details');
+      document.getElementById('bubble-word').textContent = word;
+      document.getElementById('bubble-attribution').textContent = '';
+      document.getElementById('bubble-pronounce').disabled = !navigator.onLine;
+      details.open = false;
+      details.hidden = true;
+      content.innerHTML = '<span class="spinner"></span> Looking up the definition\u2026';
+
+      definitionBubble.inert = false;
+      definitionBubble.classList.remove('hidden');
+      placeBubble();
+
+      const data = await requestDefinition(word, element.dataset.context || '', selection);
+      if (!data || selection !== definitionSelection || !element.isConnected) return;
+      if (data.error || !data.found) {
+        const messages = {
+          offline: 'Internet connection required to find this word',
+          rate_limited: 'Too many lookups. Try again in a moment.',
+          network_unavailable: 'The dictionary is offline. Try again later.',
+          invalid_response: 'The dictionary returned an unreadable entry.',
+          provider_failure: 'The dictionary is temporarily unavailable.',
+          timeout: 'The dictionary took too long to respond. Try again.'
+        };
+        content.textContent = data.error
+          ? messages[data.error] || 'Could not load the definition. Try again.'
+          : data.uncertain ? 'The meaning is uncertain in this sentence.'
+          : 'A reliable meaning is unavailable. Try again later.';
+      } else {
+        renderBubbleData(data);
+      }
+      placeBubble();
+    }
+
+    function renderBubbleData(data) {
+      const attribution = document.getElementById('bubble-attribution');
+      const link = (label, url) => {
+        const anchor = document.createElement('a');
+        anchor.textContent = label;
+        anchor.href = url;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        attribution.append(anchor);
+      };
+      const ai = data.provider === 'openai';
+      const sources = ai ? data.dictionary_sources || [] : data.partial_match ? data.components : [data];
+      if (ai) attribution.textContent = data.attribution;
+      if (sources.length) {
+        if (ai) attribution.append(' · ');
+        link('Definitions via FreeDictionaryAPI.com', 'https://freedictionaryapi.com/');
+        for (const source of sources) {
+          const url = source.source_url?.startsWith('https://en.wiktionary.org/wiki/')
+            ? source.source_url : 'https://en.wiktionary.org/wiki/' + encodeURIComponent(source.word);
+          attribution.append(' · ');
+          link('Wiktionary (' + source.word + ')', url);
+        }
+        attribution.append(' · ');
+        link('CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/');
+      }
+
+      const content = document.getElementById('bubble-content');
+      content.replaceChildren();
+      const line = (text, lang, css = '') => {
+        const row = document.createElement('div');
+        row.lang = lang;
+        row.className = css;
+        row.textContent = text;
+        content.append(row);
+      };
+      if (data.partial_match) {
+        line('Possible component meanings only', 'en');
+        for (const part of data.components) line(part.word + ' — ' + part.definition, 'ml');
+      } else {
+        if (data.definition_ml) line(data.definition_ml, 'ml');
+        line(data.definition, 'en');
+        if (data.root_word) line('Base form · ' + data.root_word, 'ml', 'root');
+        if (data.context_unavailable) line('Contextual meaning unavailable. Showing dictionary senses.', 'en');
+      }
+      const meta = document.getElementById('bubble-meta');
+      meta.replaceChildren();
+      const rows = [
+        ['Part of speech', data.part_of_speech],
+        ['Pronunciation', data.romanization],
+        ['Grammar', data.grammatical_function],
+        ...data.definitions.slice(1).map(value => ['Also', value]),
+        ...data.examples.map(value => ['Example', value]),
+        ['Translation', data.example_en],
+        ['IPA', data.ipa],
+        ['Forms', data.forms.join(', ')],
+        ['Synonyms', data.synonyms.join(', ')],
+        ['Antonyms', data.antonyms.join(', ')],
+        ['Translations', data.translations.filter(value => value !== data.definition_ml).join(', ')],
+        ...data.components.flatMap(part => ai
+          ? [[part.word, [part.definition_ml, part.definition].filter(Boolean).join(' · ')]]
+          : part.definitions.slice(1).map(value => [part.word, value]))
+      ];
+      for (const [label, value, language] of rows) {
+        if (!value) continue;
+        const row = document.createElement('div');
+        const heading = document.createElement('strong');
+        heading.textContent = label + ' ';
+        const text = document.createElement('span');
+        text.textContent = value;
+        if (language) text.lang = language;
+        row.append(heading, text);
+        meta.append(row);
+      }
+      document.getElementById('bubble-details').hidden = !meta.childElementCount;
+    }
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      return String(text)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function hideWordDefinitionBubble() {
+      clearTimeout(hoverTimer);
+      clearTimeout(dismissTimer);
+      definitionSelection++;
+      if (definitionBubble.contains(document.activeElement)) selectedWord?.focus({ preventScroll: true });
+      selectedWord = null;
+      definitionBubble.classList.add('hidden');
+      definitionBubble.inert = true;
+    }
+
+    function scheduleDismiss() {
+      clearTimeout(dismissTimer);
+      dismissTimer = setTimeout(() => {
+        if (!definitionBubble.matches(':hover') && !definitionBubble.querySelector(':focus-visible') && !selectedWord?.matches(':hover')) {
+          hideWordDefinitionBubble();
+        }
+      }, 220);
+    }
+
+    comparison.addEventListener('pointerover', event => {
+      if (!hoverCapable.matches || event.pointerType !== 'mouse') return;
+      const element = event.target.closest(dictionaryWordSelector);
+      if (!element || element.contains(event.relatedTarget)) return;
+      clearTimeout(hoverTimer);
+      clearTimeout(dismissTimer);
+      if (element === selectedWord) return;
+      hoverTimer = setTimeout(() => showWordDefinition(element), hoverDelay);
+    });
+    comparison.addEventListener('pointerout', event => {
+      if (event.pointerType !== 'mouse') return;
+      const element = event.target.closest(dictionaryWordSelector);
+      if (!element || element.contains(event.relatedTarget)) return;
+      clearTimeout(hoverTimer);
+      if (selectedWord) scheduleDismiss();
+    });
+    definitionBubble.addEventListener('pointerenter', () => {
+      clearTimeout(hoverTimer);
+      clearTimeout(dismissTimer);
+    });
+    definitionBubble.addEventListener('pointerleave', event => {
+      if (event.pointerType === 'mouse') scheduleDismiss();
+    });
+    comparison.addEventListener('click', event => {
+      const element = event.target.closest(dictionaryWordSelector);
+      if (element) showWordDefinition(element);
+    });
+    comparison.addEventListener('keydown', event => {
+      const element = event.target.closest(dictionaryWordSelector);
+      if (!element || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      showWordDefinition(element);
+      document.getElementById('bubble-close').focus({ preventScroll: true });
+    });
+    document.addEventListener('focusin', event => {
+      if (selectedWord && event.target !== selectedWord && !definitionBubble.contains(event.target)) {
+        hideWordDefinitionBubble();
+      }
+    });
+    new MutationObserver(() => {
+      if (selectedWord && !selectedWord.isConnected) hideWordDefinitionBubble();
+    }).observe(comparison, { childList: true, subtree: true });
+
+    document.getElementById('bubble-pronounce').addEventListener('click', () => {
+      playWordPronunciation(document.getElementById('bubble-word').textContent);
+    });
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('#bubble-close') ||
+          (!definitionBubble.contains(event.target) && !event.target.closest(dictionaryWordSelector))) {
+        hideWordDefinitionBubble();
+      }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') hideWordDefinitionBubble();
+    });
+    hideWordDefinitionBubble();
+  </script>
+</body>
+</html>
