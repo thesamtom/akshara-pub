@@ -79,6 +79,36 @@ def test_legacy_spelling_then_normalized(provider):
     assert provider.call_count == 2
 
 
+def test_sqlite_cache_evicts_oldest_and_preserves_recent_hits(monkeypatch):
+    monkeypatch.setenv("DICTIONARY_CACHE_MAX_ROWS", "2")
+    keys = [definitions.CacheKey(word) for word in ("മരം", "പുസ്തകം", "ആന")]
+    for key in keys:
+        definitions._write_cache(key, {"word": key.word, "entries": [
+            {"partOfSpeech": "noun", "senses": [{"definition": "test meaning"}]}]})
+    with sqlite3.connect(definitions.DB_PATH) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM dictionary_entries").fetchone()[0] == 2
+    assert definitions._read_cache(keys[0]) is None
+    assert all(definitions._read_cache(key)["found"] for key in keys[1:])
+
+
+def test_sqlite_cache_removes_expired_rows():
+    old = definitions.CacheKey("മരം")
+    current = definitions.CacheKey("ആന")
+    definitions._write_cache(old, {"word": old.word, "entries": []})
+    with sqlite3.connect(definitions.DB_PATH) as conn:
+        conn.execute("UPDATE dictionary_entries SET generated_at=0")
+    definitions._write_cache(current, {"word": current.word, "entries": []})
+    with sqlite3.connect(definitions.DB_PATH) as conn:
+        assert conn.execute("SELECT cache_key FROM dictionary_entries").fetchall() == [(current.id,)]
+
+
+def test_sqlite_cache_does_not_store_oversized_entries():
+    key = definitions.CacheKey("മരം")
+    definitions._write_cache(key, {"word": key.word, "entries": [], "extra": "x" * 65536})
+    with sqlite3.connect(definitions.DB_PATH) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM dictionary_entries").fetchone()[0] == 0
+
+
 def test_negative_ttl_and_legacy_isolation(provider):
     with sqlite3.connect(definitions.DB_PATH) as conn:
         conn.execute("CREATE TABLE contextual_definitions (word TEXT, provider TEXT, entry TEXT)")

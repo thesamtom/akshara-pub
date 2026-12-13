@@ -138,6 +138,7 @@ def init_db() -> None:
                     entry TEXT NOT NULL
                 )
             """)
+            conn.execute("CREATE INDEX IF NOT EXISTS dictionary_entries_age ON dictionary_entries (generated_at)")
     except sqlite3.Error as error:
         logger.warning("Dictionary SQLite initialization failed (%s)", type(error).__name__)
 
@@ -154,13 +155,25 @@ def _sqlite_read(key: CacheKey):
 
 
 def _sqlite_write(row: dict) -> None:
+    serialized = json.dumps(row["entry"], ensure_ascii=False)
+    if len(serialized.encode("utf-8")) > 65536:
+        return  # Serve large valid entries, but do not persist them locally.
     try:
         with closing(sqlite3.connect(DB_PATH)) as conn, conn:
             conn.execute("""
                 INSERT OR REPLACE INTO dictionary_entries
                 (cache_key, word, language, schema_version, provider, generated_at, entry)
                 VALUES (:cache_key, :word, :language, :schema_version, :provider, :generated_at, :entry)
-            """, {**row, "entry": json.dumps(row["entry"], ensure_ascii=False)})
+            """, {**row, "entry": serialized})
+            cutoff = time.time() - max(_ttl(True), _ttl(False))
+            conn.execute("DELETE FROM dictionary_entries WHERE generated_at < ?", (cutoff,))
+            limit = setting("DICTIONARY_CACHE_MAX_ROWS", 2000, maximum=10000)
+            conn.execute("""
+                DELETE FROM dictionary_entries WHERE cache_key IN (
+                    SELECT cache_key FROM dictionary_entries
+                    ORDER BY generated_at DESC, cache_key DESC LIMIT -1 OFFSET ?
+                )
+            """, (limit,))
     except sqlite3.Error as error:
         logger.warning("Dictionary SQLite write failed (%s)", type(error).__name__)
 

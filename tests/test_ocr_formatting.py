@@ -31,11 +31,51 @@ def response(text=FORMATTED, finish_reason="stop"):
 
 @pytest.fixture
 def openai(monkeypatch):
+    # Each case gets fresh per-client limits, as well as an empty success cache.
+    monkeypatch.setattr(server.app, "middleware_stack", None)
+    monkeypatch.setattr(server, "cleanup_cache", server.ProviderCache())
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("OPENAI_OCR_CLEANUP_MODEL", "test-text-model")
     transport = Mock(side_effect=AssertionError("Unexpected provider request"))
     monkeypatch.setattr(server, "urlopen", transport)
     return transport
+
+
+@pytest.mark.parametrize("http,code,reason", [
+    (401, "invalid_api_key", "authentication"), (403, "forbidden", "permission"),
+    (404, "model_not_found", "model"), (429, "insufficient_quota", "quota"),
+    (429, "rate_limit_exceeded", "rate_limited"), (503, "unavailable", "unavailable"),
+])
+def test_safe_failure_reasons_and_recovery(openai, http, code, reason, caplog):
+    body = json.dumps({"error": {"code": code, "message": "sensitive-provider-error"}}).encode()
+    openai.side_effect = [HTTPError("mock", http, "private", {}, io.BytesIO(body)), response()]
+    failed = client.post("/api/clean", json={"text": DRAFT})
+    assert failed.json() == {"cleaned_text": DRAFT, "formatted": False, "reason": reason}
+    assert "sensitive-provider-error" not in failed.text + caplog.text
+    assert DRAFT not in caplog.text
+    for _ in range(2):
+        result = client.post("/api/clean", json={"text": DRAFT})
+        assert result.json() == {"cleaned_text": FORMATTED, "formatted": True}
+        assert result.headers["cache-control"] == "no-store"
+    assert openai.call_count == 2
+
+
+def test_real_newspaper_line_breaks_and_hyphen_spacing(openai):
+    raw = "' _ നഞ്ചന്‍കോട്‌- നിലമ്പൂര്‍ .\n' പാത യാഥാര്‍ഥ ുമാക്കുന്നതിന്‌ '\n_ ഇരട്ട തുരങ്കപ്പാത സംബന്ധിച്ച്‌\nചര്‍ച്ചകള്‍ മുന്നോട്ടു പോകുകയാ\nണ്‌. എല്ലാ പദ്ധതികള്‍ക്കും ഉദ്യോ\nഗസ്ഥ ഭരണതലങ്ങളിലെ കാല.\nതാമസം ഒഴിവാക്കുമെന്നും മന്ത്രി _\nപറഞ്ഞു. ക്ലി\n"
+    restored = ("നഞ്ചൻകോട്-നിലമ്പൂർ പാത യാഥാർത്ഥ്യമാക്കുന്നതിന് ഇരട്ട തുരങ്കപ്പാത സംബന്ധിച്ച് "
+                "ചർച്ചകൾ മുന്നോട്ടു പോകുകയാണ്. എല്ലാ പദ്ധതികൾക്കും ഉദ്യോഗസ്ഥ ഭരണതലങ്ങളിലെ "
+                "കാലതാമസം ഒഴിവാക്കുമെന്നും മന്ത്രി പറഞ്ഞു.")
+    openai.side_effect = [response(restored)]
+    result = client.post("/api/clean", json={"text": raw}).json()
+    assert result == {"cleaned_text": restored.replace("-", " - "), "formatted": True}
+    assert json.loads(openai.call_args.args[0].data)["messages"][1]["content"] == normalize_ocr_text(raw)
+
+
+def test_empty_key_matches_health_and_uses_no_credits(openai, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "  ")
+    assert not client.get("/api/health").json()["openai_cleanup_configured"]
+    assert client.post("/api/clean", json={"text": DRAFT}).json()["reason"] == "not_configured"
+    openai.assert_not_called()
 
 
 @pytest.mark.parametrize("raw,clean", [
@@ -59,7 +99,7 @@ def test_text_only_restoration(openai, raw, clean):
 def test_keeps_original_on_unusable_formatting(openai, bad_output):
     openai.side_effect = [response(bad_output) for _ in range(2)]
     result = client.post("/api/clean", json={"text": FORMATTED})
-    assert result.json() == {"cleaned_text": FORMATTED, "formatted": False}
+    assert result.json() == {"cleaned_text": FORMATTED, "formatted": False, "reason": "validation"}
 
 
 def test_keeps_original_on_incomplete_response(openai):
@@ -72,13 +112,13 @@ def test_keeps_original_on_incomplete_response(openai):
 def test_unreliable_restorations_preserve_original(openai, bad):
     raw = "അവൻ 12 മരങ്ങൾ കണ്ടു. പിന്നീട് അവൻ വീട്ടിലേക്കു മടങ്ങി."
     openai.side_effect = [response(bad) for _ in range(2)]
-    assert client.post("/api/clean", json={"text": raw}).json() == {"cleaned_text": raw, "formatted": False}
+    assert client.post("/api/clean", json={"text": raw}).json() == {"cleaned_text": raw, "formatted": False, "reason": "validation"}
 
 
 def test_number_change_and_rate_limit(openai):
     raw = "അവൻ 12 മരങ്ങൾ കണ്ടു."
     openai.side_effect = [response(raw.replace("12", "25")), HTTPError("mock", 429, "quota", {}, None)]
-    assert client.post("/api/clean", json={"text": raw}).json() == {"cleaned_text": raw, "formatted": False}
+    assert client.post("/api/clean", json={"text": raw}).json() == {"cleaned_text": raw, "formatted": False, "reason": "rate_limited"}
     assert openai.call_count == 2
 
 
@@ -120,13 +160,13 @@ def test_supplied_newspaper_regression(openai):
 def test_keeps_legitimate_short_trailing_text(openai):
     raw = "പുസ്തകം മേശപ്പുറത്തുണ്ട്. അവനോട് ചോദിച്ചു. ക്ലി"
     openai.side_effect = [response(raw)]
-    assert server.clean_text_with_openai(raw) == (raw, True)
+    assert server.clean_text_with_openai(raw) == (raw, True, None)
 
 
 def test_missing_wrapped_ending_is_retried(openai):
     sample = json.loads(Path(__file__).with_name("ocr_samples.json").read_text(encoding="utf8"))[1]
     openai.side_effect = [response(sample["previous"]), response(sample["improved"])]
-    assert server.clean_text_with_openai(sample["raw"]) == (sample["reference"], True)
+    assert server.clean_text_with_openai(sample["raw"]) == (sample["reference"], True, None)
     assert openai.call_count == 2
 
 
@@ -140,7 +180,7 @@ def test_retry_uses_same_draft_and_accepts_normalized_text(openai, monkeypatch):
     monkeypatch.setenv("OPENAI_OCR_CLEANUP_MODEL", "gpt-4.1")
     raw = "അവന്‍  12 പുസ്തകങ്ങള്‍ വായിച്ചു ."
     openai.side_effect = [response(raw.replace("12", "13")), response(raw)]
-    assert server.clean_text_with_openai(raw) == ("അവൻ 12 പുസ്തകങ്ങൾ വായിച്ചു.", True)
+    assert server.clean_text_with_openai(raw) == ("അവൻ 12 പുസ്തകങ്ങൾ വായിച്ചു.", True, None)
     first, second = [json.loads(call.args[0].data) for call in openai.call_args_list]
     assert first["temperature"] == 0.1 and first["max_completion_tokens"] >= 16000
     assert second["messages"][1] == first["messages"][1]
@@ -149,13 +189,13 @@ def test_retry_uses_same_draft_and_accepts_normalized_text(openai, monkeypatch):
 
 def test_paragraphs_and_indented_answers(openai):
     openai.side_effect = [response(FORMATTED)]
-    assert server.clean_text_with_openai(DRAFT) == (FORMATTED, True)
+    assert server.clean_text_with_openai(DRAFT) == (FORMATTED, True, None)
 
 
 def test_dialogue_turns(openai):
     raw = "“എവിടെ ?” അവന്‍ ചോദിച്ചു .\n“ഇവിടെ,” അവൾ പറഞ്ഞു ."
     openai.side_effect = [response(raw.replace("\n", " "))]
-    assert server.clean_text_with_openai(raw) == ("“എവിടെ?” അവൻ ചോദിച്ചു.\n“ഇവിടെ,” അവൾ പറഞ്ഞു.", True)
+    assert server.clean_text_with_openai(raw) == ("“എവിടെ?” അവൻ ചോദിച്ചു.\n“ഇവിടെ,” അവൾ പറഞ്ഞു.", True, None)
 
 
 @pytest.mark.parametrize("wrong", [
@@ -165,7 +205,7 @@ def test_dialogue_turns(openai):
 def test_no_wrappers_or_additions(openai, wrong):
     raw = "അവന്‍ വീട്ടില്‍ പോയി. കുട്ടികള്‍ പുസ്തകങ്ങള്‍ വായിച്ചു."
     openai.side_effect = [response(wrong.format(text=raw)) for _ in range(2)]
-    assert server.clean_text_with_openai(raw) == ("അവൻ വീട്ടിൽ പോയി. കുട്ടികൾ പുസ്തകങ്ങൾ വായിച്ചു.", False)
+    assert server.clean_text_with_openai(raw) == ("അവൻ വീട്ടിൽ പോയി. കുട്ടികൾ പുസ്തകങ്ങൾ വായിച്ചു.", False, "validation")
     assert openai.call_count == 2
 
 
@@ -182,13 +222,15 @@ def test_content_safeguards(before, after):
 @pytest.mark.parametrize("error", [TimeoutError(), HTTPError("mock", 429, "quota", {}, None)])
 def test_no_transport_retry(openai, error):
     openai.side_effect = error
-    assert server.clean_text_with_openai("അവന്‍ പോയി.") == ("അവൻ പോയി.", False)
+    result = server.clean_text_with_openai("അവന്‍ പോയി.")
+    reason = "timeout" if isinstance(error, TimeoutError) else "rate_limited"
+    assert result == ("അവൻ പോയി.", False, reason)
     openai.assert_called_once()
 
 
 def test_malformed_response_retry(openai):
     openai.side_effect = [io.BytesIO(b"invalid"), io.BytesIO(b"{}")]
-    assert server.clean_text_with_openai("അവന്‍ പോയി.") == ("അവൻ പോയി.", False)
+    assert server.clean_text_with_openai("അവന്‍ പോയി.") == ("അവൻ പോയി.", False, "validation")
     assert openai.call_count == 2
 
 

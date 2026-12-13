@@ -1,10 +1,16 @@
 .env
+.env.*
+!.env.example
 *.key.json
 __pycache__/
 .pytest_cache/
+.venv/
 *.pyc
 .agents/
+.manus/
+.manus-webdev/
 cache.db
+*.db
+*.db-*
 output.json
 output.txt
-

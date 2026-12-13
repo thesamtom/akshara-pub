@@ -4,12 +4,14 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from functools import lru_cache
 
-try:
-    from rapidfuzz import fuzz, distance
-except ImportError:
-    fuzz = None
-    distance = None
+from rapidfuzz import fuzz
+
+from .reading_match import (
+    PARTIAL_THRESHOLD, SUBSTITUTION_COST, comparison_form, directional_sandhi,
+    graphemes, joins, mismatch_cost, ratio,
+)
 
 try:
     from mlmorph import Analyser
@@ -113,267 +115,249 @@ COMMON_SANDHI_SUFFIX_RULES = [
 ]
 
 
+_CHILLUS = dict(zip("ണനരലളകമയഴ", "ൺൻർൽൾൿൔൕൖ"))
+_LEGACY = re.compile(r"([ണനരലളകമയഴ])\u0d4d\u200d")
+
+
 def normalize_text(text: str) -> str:
-    """Normalize Malayalam unicode characters and remove zero-width joiners/spaces."""
-    if not text:
-        return ""
-    normalized = unicodedata.normalize("NFC", text.strip())
-    # Normalize explicit legacy ZWJ chillu sequences to atomic chillus
-    normalized = re.sub(r"\u0D28\u0D4D\u200D", "\u0D7B", normalized)
-    normalized = re.sub(r"\u0D30\u0D4D\u200D", "\u0D7C", normalized)
-    normalized = re.sub(r"\u0D32\u0D4D\u200D", "\u0D7D", normalized)
-    normalized = re.sub(r"\u0D33\u0D4D\u200D", "\u0D7E", normalized)
-    normalized = re.sub(r"\u0D23\u0D4D\u200D", "\u0D7F", normalized)
-    # Remove other joiners
-    cleaned = re.sub(r"[\u200B-\u200D\uFEFF]", "", normalized)
-    return cleaned
+    """Resolve legacy chillus before removing joiners. Retain vowel signs."""
+    text = _LEGACY.sub(lambda match: _CHILLUS[match[1]], text or "")
+    return unicodedata.normalize("NFC", re.sub(r"[\u200B-\u200D\uFEFF]", "", text.strip()))
 
 
 def tokenize_words(text: str) -> list[str]:
-    """Tokenize Malayalam text into sanitized word tokens."""
-    clean = normalize_text(text)
-    # Split on whitespace or non-Malayalam/non-word characters
-    words = re.split(r"[^\w\u0D00-\u0D7F]+", clean)
-    tokens = []
-    for w in words:
-        w_sanitized = re.sub(r"[^\w\u0D00-\u0D7F]", "", w)
-        if w_sanitized:
-            tokens.append(w_sanitized)
-    return tokens
+    """Match the browser's Unicode letters, combining marks and numbers."""
+    return "".join(
+        char if unicodedata.category(char)[0] in "LMN" else " "
+        for char in normalize_text(text)
+    ).split()
 
 
-# ============================================================================
-# Tier 1 — Sandhi-Tolerant Live Speech Alignment Engine
-# ============================================================================
-
-def phonetic_simplify(s: str) -> str:
-    """Simplifies Malayalam chillus and trailing vowels for similarity comparison."""
-    # Replace chillus with basic consonants
-    s = s.replace("ൻ", "ന").replace("ർ", "ര").replace("ൽ", "ല").replace("ൾ", "ള").replace("ൺ", "ണ")
-    # Remove trailing samvruthokaram (്) and u vowel (ു)
-    s = re.sub(r"[്ു]+$", "", s)
-    return s
+# Tier 1 — Sandhi-tolerant live speech alignment
 
 
 def string_similarity(s1: str, s2: str) -> float:
-    """Calculates similarity score (0.0 to 1.0) between two Malayalam strings."""
-    s1_norm = phonetic_simplify(normalize_text(s1))
-    s2_norm = phonetic_simplify(normalize_text(s2))
-    if not s1_norm or not s2_norm:
-        return 1.0 if s1_norm == s2_norm else 0.0
-    if s1_norm == s2_norm:
-        return 1.0
-
-    if fuzz is not None:
-        # RapidFuzz similarity ratio (0 to 100) converted to float
-        return fuzz.ratio(s1_norm, s2_norm) / 100.0
-
-    # Custom Levenshtein fallback if RapidFuzz is missing
-    m, n = len(s1_norm), len(s2_norm)
-    dp = [[0] * (n + 1) for _ in range(m + 1)]
-    for i in range(m + 1):
-        dp[i][0] = i
-    for j in range(n + 1):
-        dp[0][j] = j
-    for i in range(1, m + 1):
-        for j in range(1, n + 1):
-            cost = 0 if s1_norm[i - 1] == s2_norm[j - 1] else 1
-            dp[i][j] = min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
-    dist = dp[m][n]
-    max_len = max(m, n)
-    return 1.0 - (dist / max_len) if max_len > 0 else 1.0
+    """Normalized Indel similarity. Never simplify distinct Malayalam endings."""
+    return fuzz.ratio(normalize_text(s1), normalize_text(s2)) / 100
 
 
-def create_sandhi_variants(w1: str, w2: str) -> list[str]:
-    """Generates common sandhi phonetic compound variants for 2 adjacent words."""
-    w1_clean = normalize_text(w1)
-    w2_clean = normalize_text(w2)
-    variants = [
-        f"{w1_clean}{w2_clean}",
-        f"{w1_clean} {w2_clean}",
-    ]
-    # Handle euphonic vowel joins: e.g. മേശപ്പുറത്ത് + ഉണ്ട് -> മേശപ്പുറത്തുണ്ട്
-    if w1_clean.endswith("ത്ത്") and w2_clean.startswith("ഉ"):
-        variants.append(w1_clean[:-2] + "ത്തു" + w2_clean[1:])
-    elif w1_clean.endswith("്") and w2_clean.startswith("ഉ"):
-        variants.append(w1_clean[:-1] + "ു" + w2_clean[1:])
-    elif w1_clean.endswith("്") and w2_clean.startswith("ആ"):
-        variants.append(w1_clean[:-1] + "ാ" + w2_clean[1:])
-    elif w1_clean.endswith("്") and w2_clean.startswith("ഇ"):
-        variants.append(w1_clean[:-1] + "ി" + w2_clean[1:])
-    elif w1_clean.endswith("ം") and w2_clean.startswith("ഉ"):
-        variants.append(w1_clean[:-1] + "മു" + w2_clean[1:])
-    return variants
+def create_sandhi_variants(w1: str, w2: str) -> set[str]:
+    return set(joins(normalize_text(w1), normalize_text(w2)))
+
+
+def _joins(tokens: list[str]) -> list[dict[str, str]]:
+    return [{}] + [joins(a, b) for a, b in zip(tokens, tokens[1:])]
+
+
+def _gap_joins(tokens, clusters):
+    """A reader may join the two spoken neighbours of a missed word."""
+    candidates = [{} for _ in tokens]
+    for end, right in enumerate(tokens):
+        if len(clusters[right]) < 2:
+            continue
+        for gap in (1, 2):
+            start = end - gap - 1
+            if start < 0 or len(clusters[tokens[start]]) < 2:
+                continue
+            for form, rule in joins(tokens[start], right).items():
+                if rule in {"vowel-join", "ya-glide", "va-glide", "boundary-doubling"}:
+                    candidates[end].setdefault(form, (gap, rule))
+    return candidates
+
+
+def _raw_words(text: str) -> list[str]:
+    # Only used for a requested comparison trace. Retain pre-NFC spelling.
+    raw = "".join(c if unicodedata.category(c)[0] in "LMN" or c in "\u200b\u200c\u200d\ufeff"
+                  else " " for c in text)
+    return [word for word in raw.split() if normalize_text(word)]
+
+
+def _diagnostic(expected, spoken, i, end_i, j, end_j, status, sandhi, retry):
+    left, right = " ".join(expected[i:end_i]), " ".join(spoken[j:end_j])
+    a, b = normalize_text(left), normalize_text(right)
+    rules = []
+    first = " ".join(comparison_form(token, rules) for token in a.split())
+    second = " ".join(comparison_form(token, rules) for token in b.split())
+    rules = list(dict.fromkeys(rules)) if a != b else []
+    reason = {
+        "skipped": "later-anchor", "extra": "insertion",
+        "partial": "approximate", "incorrect": "substitution",
+    }.get(status, "self-correction" if retry else "sandhi" if sandhi else "variant" if rules
+          else "normalized" if left != right else "exact")
+    return {
+        "expected_index": i if left else None, "spoken_index": j if right else None,
+        "expected": left, "recognized": right, "normalized_expected": a, "normalized_recognized": b,
+        "comparison_expected": first, "comparison_recognized": second,
+        "grapheme_similarity": ratio(graphemes(first), graphemes(second)) if a and b else None,
+        "fuzzy_similarity": ratio(first, second) if a and b else None, "sandhi": sandhi,
+        "rules": rules, "previous_attempt": spoken[j - 1] if retry else None,
+        "transcript": "final", "status": status, "reason": reason,
+    }
 
 
 def align_reading_sandhi(
     expected_text: str,
     spoken_text: str,
-    similarity_threshold: float = 0.70
+    similarity_threshold: float = PARTIAL_THRESHOLD,
+    *,
+    diagnostics: bool = False,
 ) -> dict:
-    """Performs sequence alignment of spoken transcript against expected textbook text,
-    handling deletions, insertions, and 1-2 word sliding windows with Sandhi tolerance.
-    Uses dynamic programming (edit distance) for global alignment sequence recovery.
+    """Align all speech to a passage prefix. The untouched suffix is free.
+
+    Keep costs and tie order in sync with static/reading-evaluation.js.
+    A later exact anchor can justify gaps. A mismatch alone advances one word.
+    Store one byte per decision and only the last two rows of costs.
     """
     expected_tokens = tokenize_words(expected_text)
     spoken_tokens = tokenize_words(spoken_text)
+    expected = [comparison_form(word) for word in expected_tokens]
+    spoken = [comparison_form(word) for word in spoken_tokens]
+    clusters = {word: graphemes(word) for word in set(expected + spoken)}
+    m, n = len(expected), len(spoken)
+    expected_joins, spoken_joins = _joins(expected), _joins(spoken)
+    gap_joins = _gap_joins(expected, clusters)
+    # One exact match can justify up to three omissions. Longer jumps need
+    # additional evidence. An isolated substitution beats an extra token.
+    skip_cost, retry_cost = 33, 95
+    skip, extra, correct, partial, incorrect, joined, split, retry, directional, gap_join = range(10)
+    path = [bytearray(m + 1)]
+    previous = [i * skip_cost for i in range(m + 1)]
+    older = None
+    vocabulary = set(expected)
 
-    m = len(expected_tokens)
-    n = len(spoken_tokens)
+    # A compact row per distinct heard form, local to this comparison.
+    @lru_cache(maxsize=128)
+    def penalty_row(heard_word):
+        costs = {word: 0 if word == heard_word else mismatch_cost(word, heard_word, clusters, similarity_threshold)
+                 for word in vocabulary}
+        return bytes([costs[word] for word in expected] + [SUBSTITUTION_COST])
 
-    if m == 0:
-        return {
-            "expected_tokens": [],
-            "spoken_tokens": spoken_tokens,
-            "expected_status": [],
-            "spoken_status": ["extra"] * n,
-            "accuracy": 0,
-            "correct_count": 0,
-            "wrong_count": n,
-            "missing_count": 0
-        }
+    def insertion_cost(repeated, next_penalty):
+        # Do not discard a plausible attempt and retroactively replace it
+        # with a distant occurrence of the same word.
+        if repeated:
+            return 30
+        return 190 if 0 < next_penalty < SUBSTITUTION_COST else 115
 
-    if n == 0:
-        return {
-            "expected_tokens": expected_tokens,
-            "spoken_tokens": [],
-            "expected_status": ["missing"] * m,
-            "spoken_status": [],
-            "accuracy": 0,
-            "correct_count": 0,
-            "wrong_count": 0,
-            "missing_count": m
-        }
+    for j, heard in enumerate(spoken, 1):
+        # Repeating the last word costs less than replacing the next one.
+        last = spoken[j - 2] if j > 1 else None
+        penalties = penalty_row(heard)
+        row = [previous[0] + insertion_cost(last == heard, penalties[0])]
+        steps = bytearray(m + 1)
+        steps[0] = extra
+        for i, word in enumerate(expected, 1):
+            if word == heard:
+                cost, step = previous[i - 1], correct
+                # An immediate retry costs more than a partial followed by
+                # an intended repeat, but less than an unrelated extra word.
+                if (last is not None and last != heard and older[i - 1] + retry_cost < cost
+                        and penalty_row(last)[i - 1] < SUBSTITUTION_COST):
+                    cost, step = older[i - 1] + retry_cost, retry
+                if (i >= 2 and j >= 2 and older[i - 2] < cost
+                        and directional_sandhi(expected[i - 2], last, word)):
+                    cost, step = older[i - 2], directional
+            else:
+                penalty = penalties[i - 1]
+                cost = previous[i - 1] + penalty
+                step = partial if penalty < SUBSTITUTION_COST else incorrect
 
-    # Helper function to get match cost (1-to-1)
-    def get_match_cost(w1: str, w2: str) -> float:
-        sim = string_similarity(w1, w2)
-        if sim >= similarity_threshold:
-            return 1.0 - sim
-        return 1.0  # Mismatch penalty
+            if i >= 2 and heard in expected_joins[i - 1] and previous[i - 2] < cost:
+                cost, step = previous[i - 2], joined
+            if heard in gap_joins[i - 1]:
+                gap, _ = gap_joins[i - 1][heard]
+                candidate = previous[i - gap - 2] + gap * skip_cost
+                if candidate < cost:
+                    cost, step = candidate, gap_join
+            if j >= 2 and word in spoken_joins[j - 1] and older[i - 1] < cost:
+                cost, step = older[i - 1], split
+            # Prefer the earlier occurrence when repeated words tie.
+            if row[i - 1] + skip_cost <= cost:
+                cost, step = row[i - 1] + skip_cost, skip
+            insertion = insertion_cost(last == heard, penalties[i])
+            if previous[i] + insertion <= cost:
+                cost, step = previous[i] + insertion, extra
+            steps[i] = step
+            row.append(cost)
+        path.append(steps)
+        older, previous = previous, row
 
-    # Helper function to get 2-to-1 sandhi max similarity
-    def get_sandhi_similarity(w1: str, w2: str, target: str) -> float:
-        variants = create_sandhi_variants(w1, w2)
-        return max(string_similarity(var, target) for var in variants)
-
-    # Initialize DP table
-    inf = float("inf")
-    dp = [[inf] * (n + 1) for _ in range(m + 1)]
-    dp[0][0] = 0.0
-
-    for i in range(1, m + 1):
-        dp[i][0] = dp[i-1][0] + 1.0
-    for j in range(1, n + 1):
-        dp[0][j] = dp[0][j-1] + 1.0
-
-    for i in range(1, m + 1):
-        for j in range(1, n + 1):
-            # Option 1: Deletion of expected word (missing in spoken)
-            cost_del = dp[i-1][j] + 1.0
-
-            # Option 2: Insertion of spoken word (extra in spoken)
-            cost_ins = dp[i][j-1] + 1.0
-
-            # Option 3: 1-to-1 Match/Substitution
-            cost_match_1to1 = dp[i-1][j-1] + get_match_cost(expected_tokens[i-1], spoken_tokens[j-1])
-
-            # Option 4: 2 Expected -> 1 Spoken (Sandhi compound in spoken)
-            cost_match_2to1 = inf
-            if i >= 2:
-                sim_2exp = get_sandhi_similarity(expected_tokens[i-2], expected_tokens[i-1], spoken_tokens[j-1])
-                if sim_2exp >= similarity_threshold:
-                    cost_match_2to1 = dp[i-2][j-1] + (1.0 - sim_2exp)
-
-            # Option 5: 1 Expected -> 2 Spoken (Spoken split sandhi compound)
-            cost_match_1to2 = inf
-            if j >= 2:
-                sim_2spk = get_sandhi_similarity(spoken_tokens[j-2], spoken_tokens[j-1], expected_tokens[i-1])
-                if sim_2spk >= similarity_threshold:
-                    cost_match_1to2 = dp[i-1][j-2] + (1.0 - sim_2spk)
-
-            dp[i][j] = min(cost_del, cost_ins, cost_match_1to1, cost_match_2to1, cost_match_1to2)
-
-    # Backtracking to reconstruct the alignment status
-    expected_status = ["missing"] * m
+    cursor = min(range(m + 1), key=previous.__getitem__)
+    expected_status = ["unread"] * m
     spoken_status = ["extra"] * n
-
-    i, j = m, n
-    while i > 0 or j > 0:
-        # Check 1-to-1 Match/Substitution
-        if i > 0 and j > 0:
-            match_cost = get_match_cost(expected_tokens[i-1], spoken_tokens[j-1])
-            if abs(dp[i][j] - (dp[i-1][j-1] + match_cost)) < 1e-5:
-                sim = string_similarity(expected_tokens[i-1], spoken_tokens[j-1])
-                status = "correct" if sim >= similarity_threshold else "wrong"
-                expected_status[i-1] = status
-                spoken_status[j-1] = status
-                i -= 1
-                j -= 1
-                continue
-
-        # Check 2-to-1 Sandhi Match
-        if i >= 2 and j > 0:
-            sim = get_sandhi_similarity(expected_tokens[i-2], expected_tokens[i-1], spoken_tokens[j-1])
-            if sim >= similarity_threshold and abs(dp[i][j] - (dp[i-2][j-1] + (1.0 - sim))) < 1e-5:
-                expected_status[i-1] = "correct"
-                expected_status[i-2] = "correct"
-                spoken_status[j-1] = "correct"
-                i -= 2
-                j -= 1
-                continue
-
-        # Check 1-to-2 Sandhi Match
-        if i > 0 and j >= 2:
-            sim = get_sandhi_similarity(spoken_tokens[j-2], spoken_tokens[j-1], expected_tokens[i-1])
-            if sim >= similarity_threshold and abs(dp[i][j] - (dp[i-1][j-2] + (1.0 - sim))) < 1e-5:
-                expected_status[i-1] = "correct"
-                spoken_status[j-1] = "correct"
-                spoken_status[j-2] = "correct"
-                i -= 1
-                j -= 2
-                continue
-
-        # Check Deletion
-        if i > 0 and abs(dp[i][j] - (dp[i-1][j] + 1.0)) < 1e-5:
-            expected_status[i-1] = "missing"
+    labels = {correct: "correct", partial: "partial", incorrect: "incorrect",
+              split: "correct", retry: "correct", directional: "correct"}
+    trace = []
+    if diagnostics:
+        raw_expected, raw_spoken = _raw_words(expected_text), _raw_words(spoken_text)
+    i, j = cursor, n
+    while i or j:
+        step = path[j][i]
+        end_i, end_j = i, j
+        rule = None
+        if step == skip:
             i -= 1
+            expected_status[i] = "skipped"
+        elif step == extra:
+            j -= 1
+        elif step in (joined, gap_join):
+            j -= 1
+            gap, rule = (gap_joins[i - 1][spoken[j]] if step == gap_join
+                         else (0, expected_joins[i - 1][spoken[j]]))
+            i -= gap + 2
+            spoken_status[j] = "correct"
+            for k in range(end_i - 1, i - 1, -1):
+                matched = k in (i, end_i - 1)
+                expected_status[k] = "correct" if matched else "skipped"
+                if diagnostics:
+                    trace.append(_diagnostic(raw_expected, raw_spoken, k, k + 1, j,
+                                             end_j if matched else j, expected_status[k],
+                                             rule if matched else None, False))
             continue
-
-        # Check Insertion
-        if j > 0 and abs(dp[i][j] - (dp[i][j-1] + 1.0)) < 1e-5:
-            spoken_status[j-1] = "extra"
+        else:
+            if step == split:
+                rule = spoken_joins[j - 1][expected[i - 1]]
+            count = 2 if step == split else 1
+            i -= 1
+            expected_status[i] = labels[step]
+            spoken_status[j - count:j] = [labels[step]] * count
+            j -= count
+        if diagnostics:
+            trace.append(_diagnostic(raw_expected, raw_spoken, i, end_i, j, end_j,
+                                     expected_status[i] if i < end_i else "extra", rule,
+                                     step == retry))
+        if step == retry:
             j -= 1
-            continue
-
-        # Fallback to greedy decrement to prevent infinite loop
-        if i > 0 and j > 0:
+            spoken_status[j] = "retry"
+        elif step == directional:
             i -= 1
             j -= 1
-        elif i > 0:
-            i -= 1
-        elif j > 0:
-            j -= 1
+            expected_status[i] = spoken_status[j] = "correct"
+            if diagnostics:
+                trace.append(_diagnostic(raw_expected, raw_spoken, i, i + 1, j, j + 1,
+                                         "correct", "directional-u", False))
 
-    # Calculate statistics
-    correct_count = expected_status.count("correct")
-    wrong_count = expected_status.count("wrong") + spoken_status.count("extra")
-    missing_count = expected_status.count("missing")
-    accuracy = round((correct_count / m) * 100) if m > 0 else 0
-
+    counts = {name + "_count": expected_status.count(name)
+              for name in ("correct", "partial", "incorrect", "skipped", "unread")}
+    points = 100 * counts["correct_count"] + 50 * counts["partial_count"]
+    extras = spoken_status.count("extra")
     return {
         "expected_tokens": expected_tokens,
         "spoken_tokens": spoken_tokens,
         "expected_status": expected_status,
         "spoken_status": spoken_status,
-        "accuracy": accuracy,
-        "correct_count": correct_count,
-        "wrong_count": wrong_count,
-        "missing_count": missing_count,
+        "current_index": cursor,
+        "total_words": m,
+        "accuracy": (2 * points + m) // (2 * m) if m else 0,
+        **counts,
+        "extra_count": extras,
+        # Old field names now count only confirmed passage errors.
+        "wrong_count": counts["incorrect_count"],
+        "missing_count": counts["skipped_count"],
+        **({"diagnostics": list(reversed(trace))} if diagnostics else {}),
     }
 
 
-# ============================================================================
 # Tier 2 — Known-Suffix Rule-Based Splitter & mlmorph Morphological Analyzer
 # ============================================================================
 

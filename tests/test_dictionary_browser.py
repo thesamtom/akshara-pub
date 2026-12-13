@@ -26,6 +26,9 @@ def reader(browser, request):
     html = Path(__file__).parents[1] / "index.html"
 
     def route(r):
+        for asset in ("config.js", "static/backend.js", "static/reading-evaluation.js"):
+            if r.request.url.endswith("/" + asset):
+                return r.fulfill(path=Path(__file__).parents[1] / asset)
         url = r.request.url
         if url == "http://localhost/":
             return r.fulfill(path=html)

@@ -1,11 +1,19 @@
-const CACHE_VERSION = 'v33';
+const CACHE_VERSION = 'v41';
 const CACHE_NAME = `akshara-cache-${CACHE_VERSION}`;
 
 // Assets to pre-cache on install
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
+  '/config.js',
   '/manifest.json',
+  '/static/backend.js',
+  '/static/reading-capture.js',
+  '/static/reading-evaluation.js',
+  '/static/fonts/fonts.css',
+  '/static/fonts/inter.woff2',
+  '/static/fonts/outfit.woff2',
+  '/static/fonts/notosansmalayalam.woff2',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/maskable-512.png',
@@ -58,9 +66,18 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || url.origin !== self.location.origin ||
       !PRECACHE_ASSETS.includes(url.pathname)) return;
 
-  event.respondWith(
-    caches.open(CACHE_NAME).then(async cache =>
-      await cache.match(url.pathname) || fetch(event.request)
-    )
-  );
+  event.respondWith(caches.open(CACHE_NAME).then(async cache => {
+    // Settings may change independently of the app version. Never redirect
+    // configuration requests or let a missing online config select a backend.
+    if (url.pathname === '/config.js') {
+      try {
+        const response = await fetch(event.request, { cache: 'no-store', redirect: 'error' });
+        if (response.ok) await cache.put(url.pathname, response.clone());
+        return response;
+      } catch {
+        return await cache.match(url.pathname) || Response.error();
+      }
+    }
+    return await cache.match(url.pathname) || fetch(event.request);
+  }));
 });

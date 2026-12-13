@@ -37,6 +37,13 @@ def format_restoration(text: str, draft: str) -> str:
     text = "\n".join(line.rstrip() for line in text.splitlines())
     text = re.sub(r"[ \t]+([.,!?;:।॥])", r"\1", text)
     text = re.sub(r"(?<=\S)[ \t]{2,}", " ", text)
+    # Recover a spaced separator between Malayalam names when OCR or the
+    # model collapses one side. Leave internal hyphens and dates alone.
+    for left, right in re.findall(
+        r"([\u0d00-\u0d7f]+)\u200c?(?:[ \t]+-[ \t]*|-[ \t]+)([\u0d00-\u0d7f]+)", draft
+    ):
+        text = re.sub(re.escape(left) + r"\u200c?[ \t]*-[ \t]*" + re.escape(right),
+                      f"{left} - {right}", text)
     # Preserve explicit dialogue turns when the model reflows them into prose.
     turns = re.findall(r"\n[ \t]*([“‘])", draft)
     if turns and turns == re.findall(r"\s+([“‘])", text.strip()):

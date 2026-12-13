@@ -5,10 +5,13 @@ import asyncio
 import json
 import logging
 import os
-import socket
+import base64
+import wave
+from contextlib import suppress
 import time
 from http.client import HTTPException as HTTPClientError
 from pathlib import Path
+from typing import NamedTuple
 from urllib.error import HTTPError, URLError
 import mimetypes
 from urllib.request import Request, urlopen
@@ -21,10 +24,15 @@ from ocr.errors import OCRConfigurationError, NoTextDetectedError, OCRProcessing
 from ocr.preprocess import decode_image, PreprocessConfig
 
 import websockets
+from websockets.exceptions import InvalidStatus
 from fastapi import FastAPI, File, HTTPException, Query, Request as APIRequest, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
+from backend.malayalam_sandhi import PARTIAL_THRESHOLD, align_reading_sandhi, tokenize_words
+from backend.security import PublicAPIGuard, allowed_origins
+from backend.public_assets import PUBLIC_ASSETS
+from backend.provider_cache import ProviderCache
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("application/json", ".json")
@@ -34,18 +42,15 @@ mimetypes.add_type("application/gzip", ".gz")
 ROOT = Path(__file__).resolve().parent
 SARVAM_STT_URL = (
     "wss://api.sarvam.ai/speech-to-text/ws?language-code=ml-IN"
-    "&model=saaras%3Av3&mode=transcribe&sample_rate=16000&input_audio_codec=pcm_s16le"
-    "&high_vad_sensitivity=true"
+    "&model=saaras%3Av3&mode=transcribe&sample_rate=16000&input_audio_codec=wav"
+    # Six consecutive 32 ms silent frames. The 2-frame conversational
+    # preset cut short pauses inside Malayalam words into separate finals.
+    "&high_vad_sensitivity=true&negative_frames_count=6&negative_frames_window=6"
+    "&vad_signals=true&flush_signal=true"
 )
 
-app = FastAPI()
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+cleanup_cache = ProviderCache()
+tts_cache = ProviderCache()
 logger = logging.getLogger("akshara.live_reading")
 
 
@@ -54,7 +59,7 @@ def load_local_env() -> None:
     env_file = ROOT / ".env"
     if not env_file.is_file():
         return
-    for line in env_file.read_text(encoding="utf-8").splitlines():
+    for line in env_file.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -64,6 +69,18 @@ def load_local_env() -> None:
         os.environ.setdefault(k, v)
 
 load_local_env()
+
+app = FastAPI()
+app.add_middleware(PublicAPIGuard)
+# Evaluate .env before creating CORS. Wrap rate-limit errors as well, so
+# configured frontends can distinguish a 429 from an unreachable backend.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 import definitions
 definitions.init_db()
@@ -77,15 +94,41 @@ def api_key(kind: str) -> str:
 
 
 MAX_OCR_TEXT = 16000
+DEFAULT_CLEANUP_MODEL = "gpt-4.1"
 
 
-def clean_text_with_openai(text: str) -> tuple[str, bool]:
+class CleanupResult(NamedTuple):
+    cleaned_text: str
+    formatted: bool
+    reason: str | None = None
+
+
+def cleanup_model() -> str:
+    return os.getenv("OPENAI_OCR_CLEANUP_MODEL", "").strip() or DEFAULT_CLEANUP_MODEL
+
+
+def cleanup_http_failure(error: HTTPError) -> str:
+    """Keep provider response bodies, which can contain key fragments, private."""
+    with error:
+        if error.code == 429:
+            try:
+                code = json.loads(error.read(8192))["error"]["code"]
+            except (OSError, HTTPClientError, ValueError, KeyError, TypeError):
+                code = None
+            return "quota" if code in ("insufficient_quota", "billing_hard_limit_reached") else "rate_limited"
+    return {401: "authentication", 403: "permission", 404: "model",
+            408: "timeout", 504: "timeout"}.get(error.code, "unavailable")
+
+
+def clean_text_with_openai(text: str) -> CleanupResult:
     """Send only the normalized draft. Retry invalid output once, never transport errors."""
     draft = normalize_ocr_text(text)
     key = os.environ.get("OPENAI_API_KEY", "").strip()
-    if not key or not draft.strip() or len(text) > MAX_OCR_TEXT:
-        return draft, False
-    model = os.environ.get("OPENAI_OCR_CLEANUP_MODEL", "").strip() or "gpt-4o-mini"
+    if not draft.strip() or len(text) > MAX_OCR_TEXT:
+        return CleanupResult(draft, False, "too_long" if draft.strip() else "validation")
+    if not key:
+        return CleanupResult(draft, False, "not_configured")
+    model = cleanup_model()
     payload = {
         "model": model, "store": False, "max_completion_tokens": 16384,
         "messages": [{"role": "system", "content": OCR_CLEANUP_PROMPT}, {"role": "user", "content": draft}],
@@ -112,15 +155,20 @@ def clean_text_with_openai(text: str) -> tuple[str, bool]:
                 cleaned.encode("utf-8")
                 issue = restoration_issue(draft, cleaned)
                 if not issue:
-                    return cleaned, True
+                    return CleanupResult(cleaned, True)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             issue = "Return only the complete corrected passage as plain text."
+        except HTTPError as error:
+            reason = cleanup_http_failure(error)
+            logger.warning("OCR restoration failed (HTTP %s, %s)", error.code, reason)
+            return CleanupResult(draft, False, reason)
         except (OSError, HTTPClientError) as error:
-            logger.warning("OCR restoration unavailable (%s, status %s)", type(error).__name__, getattr(error, "code", None))
-            break
+            reason = "timeout" if isinstance(getattr(error, "reason", error), TimeoutError) else "unavailable"
+            logger.warning("OCR restoration unavailable (%s, %s)", type(error).__name__, reason)
+            return CleanupResult(draft, False, reason)
         logger.warning("OCR restoration failed validation on attempt %d. %s", attempt + 1, issue)
         payload["messages"][0]["content"] = OCR_CLEANUP_PROMPT + "\nRetry instruction: " + issue
-    return draft, False
+    return CleanupResult(draft, False, "validation")
 
 
 @app.get("/api/health")
@@ -128,13 +176,14 @@ async def health() -> JSONResponse:
     """Allow the browser to explain missing local configuration clearly."""
     return JSONResponse({
         "sarvam_tts_configured": bool(os.environ.get("SARVAM_TTS_API_KEY")),
-        "sarvam_stt_configured": bool(os.environ.get("SARVAM_STT_API_KEY")),
+        "sarvam_stt_configured": bool(os.environ.get("SARVAM_STT_API_KEY", "").strip()),
+        "reading_debug": reading_debug(),
         "ocr_engine": "tesseract",
         "native_tesseract_available": await asyncio.to_thread(native_available),
         "malayalam_traineddata_available": (model_directory() / "mal.traineddata").is_file(),
         "dictionary_provider": definitions.PROVIDER,
         "openai_dictionary_configured": bool(os.environ.get("OPENAI_API_KEY", "").strip()),
-        "openai_cleanup_configured": bool(os.environ.get("OPENAI_API_KEY")),
+        "openai_cleanup_configured": bool(os.environ.get("OPENAI_API_KEY", "").strip()),
     })
 
 
@@ -177,8 +226,17 @@ async def clean_text_endpoint(request: APIRequest) -> JSONResponse:
         text.encode("utf-8")
     except UnicodeError:
         raise HTTPException(422, "Invalid OCR text encoding.") from None
-    cleaned_text, accepted = await asyncio.to_thread(clean_text_with_openai, text)
-    return JSONResponse({"cleaned_text": cleaned_text, "formatted": accepted})
+    try:
+        async with asyncio.timeout(95):
+            result = await asyncio.to_thread(
+                cleanup_cache.get, [text, cleanup_model(), os.getenv("OPENAI_API_KEY", "")],
+                lambda: clean_text_with_openai(text), lambda item: item.formatted,
+            )
+    except TimeoutError:
+        logger.warning("OCR correction exceeded the overall request timeout")
+        result = CleanupResult(normalize_ocr_text(text), False, "timeout")
+    return JSONResponse({k: v for k, v in result._asdict().items() if v is not None},
+                        headers={"Cache-Control": "no-store"})
 
 
 _rate_window = -1
@@ -290,13 +348,22 @@ def tutor_dictionary_inputs(words, contextual) -> list[definitions.LookupInput]:
     return inputs
 
 
+class ReadingComparison(BaseModel):
+    expected: str = Field(default="", max_length=16000)
+    spoken: str = Field(default="", max_length=16000)
+    similarity_threshold: float = Field(default=PARTIAL_THRESHOLD, gt=0, le=1)
+    diagnostics: bool = False
+
+
 @app.post("/api/compare_reading")
-async def compare_reading(payload: dict[str, str]) -> JSONResponse:
-    expected = str(payload.get("expected", "")).strip()
-    spoken = str(payload.get("spoken", "")).strip()
+async def compare_reading(payload: ReadingComparison) -> JSONResponse:
+    if len(tokenize_words(payload.expected)) > 600 or len(tokenize_words(payload.spoken)) > 600:
+        raise HTTPException(422, "Compare reading passages of up to 600 words per request.")
     try:
-        import backend.malayalam_sandhi
-        result = await asyncio.to_thread(backend.malayalam_sandhi.align_reading_sandhi, expected, spoken)
+        result = await asyncio.to_thread(
+            align_reading_sandhi, payload.expected, payload.spoken, payload.similarity_threshold,
+            diagnostics=payload.diagnostics and reading_debug(),
+        )
         return JSONResponse(result)
     except Exception as error:
         logger.exception("Reading comparison failed.")
@@ -332,7 +399,9 @@ async def text_to_speech(payload: dict[str, str]) -> JSONResponse:
     if len(text) > 2500:
         raise HTTPException(400, "Text must be 2,500 characters or fewer.")
     try:
-        audio = await asyncio.to_thread(request_tts, text, api_key("TTS"))
+        key = api_key("TTS")
+        audio = await asyncio.to_thread(tts_cache.get, [text, "bulbul:v3", "shubh", key],
+                                        lambda: request_tts(text, key))
     except HTTPError as error:
         raise HTTPException(502, f"Sarvam request failed ({error.code}).") from error
     except (URLError, TimeoutError, ValueError, json.JSONDecodeError) as error:
@@ -396,6 +465,10 @@ async def tutor_feedback(api_request: APIRequest) -> JSONResponse:
             "correctWords": correct_words,
             "partialWords": partial_words,
             "incorrectWords": incorrect_words,
+            "skippedWords": payload.get("skippedWords", 0),
+            "skippedWordList": payload.get("skippedWordList", []),
+            "unreadWords": payload.get("unreadWords", 0),
+            "extraWords": payload.get("extraWords", 0),
             "accuracy": accuracy,
             "readingTime": reading_time,
             "averageSpeed": average_speed,
@@ -446,62 +519,152 @@ async def tutor_feedback(api_request: APIRequest) -> JSONResponse:
     })
 
 
+def reading_debug() -> bool:
+    return os.getenv("READING_DEBUG", "").strip().lower() in {"1", "true", "yes"}
+
+
+def reading_log(message, *args):
+    if reading_debug():
+        logging.getLogger("uvicorn.error").info("Reading " + message, *args)
+
+
+def sarvam_audio(pcm: bytes) -> str:
+    """Browser frames are mono signed PCM16LE. Each upstream message is a complete WAV."""
+    if not pcm or len(pcm) % 2 or len(pcm) > 32000:
+        raise ValueError("Invalid PCM frame")
+    buffer = BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", ""))
+        wav.writeframes(pcm)
+    return json.dumps({"audio": {
+        "data": base64.b64encode(buffer.getvalue()).decode("ascii"),
+        "sample_rate": "16000", "encoding": "audio/wav",
+    }})
+
+
+class ReadingError(Exception):
+    """Only fixed, user-facing messages may cross the browser boundary."""
+
+
+async def relay_reading(client: WebSocket, sarvam) -> None:
+    activity = asyncio.Event()
+    pending_speech = 0
+
+    async def from_sarvam():
+        nonlocal pending_speech
+        async for raw in sarvam:
+            msg = json.loads(raw)
+            kind = msg.get("type")
+            data = msg.get("data") or {}
+            if kind == "error" or msg.get("error"):
+                raise ReadingError("Speech recognition service rejected the stream. Please try again.")
+            signal = data.get("signal_type") if isinstance(data, dict) else None
+            if signal in {"START_SPEECH", "END_SPEECH"}:
+                if signal == "START_SPEECH":
+                    pending_speech += 1
+                await client.send_json({"type": "activity", "signal": signal})
+            elif isinstance(data, dict) and isinstance(data.get("transcript"), str):
+                # Legacy Saaras data frames are final unless explicitly marked interim.
+                flag = data.get("is_final", data.get("final", msg.get("is_final", msg.get("final"))))
+                final = (kind in {"data", "transcript", "final", "transcript.final", None}
+                         if flag is None else str(flag).lower() in {"true", "1"})
+                if final:
+                    pending_speech = max(0, pending_speech - 1)
+                reading_log("transcript received, final=%s length=%d", final, len(data["transcript"]))
+                await client.send_json({
+                    "type": "transcript", "text": data["transcript"], "final": final,
+                    "start": data.get("speech_start"), "end": data.get("speech_end"),
+                    **{field: data[field] for field in ("segment_id", "revision")
+                       if isinstance(data.get(field), (int, str))},
+                })
+            else:
+                continue
+            activity.set()
+        raise ReadingError("Speech recognition connection lost. Start Reading again.")
+
+    async def from_browser():
+        count = 0
+        while True:
+            frame = await client.receive()
+            if frame["type"] == "websocket.disconnect":
+                return
+            pcm = frame.get("bytes")
+            if pcm is None:
+                msg = json.loads(frame["text"])
+                if msg.get("type") == "flush":
+                    activity.clear()
+                    await sarvam.send(json.dumps({"type": "flush"}))
+                    # V3 sends events and finals, without a separate flush acknowledgement.
+                    # Allow a late speech-start, then wait for outstanding finals and quiet.
+                    loop = asyncio.get_running_loop()
+                    deadline = loop.time() + 6
+                    grace = 1.5
+                    while loop.time() < deadline:
+                        wait = deadline - loop.time()
+                        try:
+                            await asyncio.wait_for(activity.wait(), wait if pending_speech else min(wait, grace))
+                        except asyncio.TimeoutError:
+                            break
+                        activity.clear()
+                        grace = 0.55
+                    await client.send_json({"type": "drained", "incomplete": bool(pending_speech)})
+                    if msg.get("final", True):
+                        return
+                    continue
+                # Compatibility with an already open page sending base64 PCM.
+                if msg.get("type") != "audio" or not isinstance(msg.get("data"), str) or len(msg["data"]) > 43000:
+                    raise ValueError("Unknown audio message")
+                pcm = base64.b64decode(msg["data"], validate=True)
+            await sarvam.send(sarvam_audio(pcm))
+            count += 1
+            if count == 1 or count % 50 == 0:
+                reading_log("PCM received and WAV forwarded, frames=%d bytes=%d", count, len(pcm))
+
+    tasks = [asyncio.create_task(from_browser()), asyncio.create_task(from_sarvam())]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 @app.websocket("/ws/reading")
 async def live_reading(client: WebSocket) -> None:
     await client.accept()
-    key = os.environ.get("SARVAM_STT_API_KEY")
-    if not key:
-        await client.send_json({"type": "error", "error": "SARVAM_STT_API_KEY is not configured on the server."})
-        await client.close(code=1011)
-        return
+    key = os.environ.get("SARVAM_STT_API_KEY", "").strip()
+    failure = None
     try:
+        if not key:
+            raise ReadingError("Speech recognition is not configured on the server.")
         async with websockets.connect(
-            SARVAM_STT_URL,
-            additional_headers={"api-subscription-key": key},
-            open_timeout=10,
-            close_timeout=3,
+            SARVAM_STT_URL, additional_headers={"api-subscription-key": key},
+            open_timeout=20, close_timeout=2, max_queue=8, max_size=262144,
         ) as sarvam:
-            async def forward_transcripts() -> None:
-                async for message in sarvam:
-                    await client.send_text(message)
-
-            forwarder = asyncio.create_task(forward_transcripts())
-            try:
-                while True:
-                    message = json.loads(await client.receive_text())
-                    if message.get("type") == "audio" and isinstance(message.get("data"), str):
-                        await sarvam.send(json.dumps({
-                            "audio": {"data": message["data"], "sample_rate": "16000", "encoding": "audio/wav"}
-                        }))
-                    elif message.get("type") == "flush":
-                        await sarvam.send(json.dumps({"type": "flush"}))
-            finally:
-                forwarder.cancel()
-                with __import__("contextlib").suppress(asyncio.CancelledError):
-                    await forwarder
+            reading_log("FastAPI connected to Sarvam, ml-IN 16000 Hz mono WAV")
+            await client.send_json({"type": "ready", "debug": reading_debug()})
+            await relay_reading(client, sarvam)
     except WebSocketDisconnect:
         return
-    except (socket.gaierror, OSError, TimeoutError, websockets.exceptions.WebSocketException) as error:
-        logger.warning(f"Sarvam STT network lookup/connection failed: {error}")
-        if client.client_state.name == "CONNECTED":
-            await client.send_json({"type": "error", "error": "Unable to reach Sarvam STT service. Please check connection."})
-            await client.close(code=1011)
-    except Exception:
-        logger.exception("Sarvam live transcription proxy failed")
-        if client.client_state.name == "CONNECTED":
-            await client.send_json({"type": "error", "error": "Live transcription connection failed."})
-            await client.close(code=1011)
-
-
-PUBLIC_ASSETS = {
-    "index.html", "manifest.json", "sw.js",
-    "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png",
-    "icons/apple-touch-icon.png", "icons/favicon.ico",
-    "static/tesseract/tesseract.min.js", "static/tesseract/worker.min.js",
-    "static/tesseract/tessdata/mal.traineddata.gz",
-    *(f"static/tesseract/tesseract-core{variant}.wasm{extension}"
-      for variant in ("", "-simd", "-lstm", "-simd-lstm") for extension in ("", ".js")),
-}
+    except ReadingError as error:
+        failure = str(error)
+    except InvalidStatus as error:
+        code = error.response.status_code
+        logger.warning("Sarvam STT handshake status %s", code)
+        failure = ("Speech recognition authentication failed. Check the server credentials."
+                   if code in {401, 403} else "Speech recognition service is temporarily unavailable.")
+    except (ValueError, AttributeError, KeyError, TypeError):
+        failure = "Invalid speech stream data. Restart reading."
+    except Exception as error:
+        logger.warning("Speech connection failed (%s)", type(error).__name__)
+        failure = "Speech recognition connection lost. Check your connection and start reading again."
+    if client.client_state.name == "CONNECTED":
+        with suppress(WebSocketDisconnect, RuntimeError, OSError):
+            if failure:
+                await client.send_json({"type": "error", "error": failure})
+            await client.close(code=1011 if failure else 1000)
 
 
 @app.api_route("/{asset:path}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -513,6 +676,8 @@ async def public_asset(asset: str) -> FileResponse:
     if path.resolve() != path or not path.is_file():
         raise HTTPException(404)
     headers = {"X-Content-Type-Options": "nosniff"}
-    if asset in {"sw.js", "manifest.json"}:
+    if asset in {"sw.js", "manifest.json", "config.js"}:
         headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    else:
+        headers["Cache-Control"] = "no-cache"
     return FileResponse(path, headers=headers, media_type="application/gzip" if asset.endswith(".gz") else None)

@@ -2,6 +2,12 @@
 .env.*
 !.env.example
 .git
+.manus
+.manus-webdev
+manus-*.json
+app.config.ts
+output.*
+.pytest_cache
 *.db
 *.db-*
 *.key.json
